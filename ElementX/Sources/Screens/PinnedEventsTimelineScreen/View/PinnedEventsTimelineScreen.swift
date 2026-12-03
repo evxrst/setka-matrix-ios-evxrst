@@ -12,6 +12,7 @@ import SwiftUI
 struct PinnedEventsTimelineScreen: View {
     @ObservedObject var context: PinnedEventsTimelineScreenViewModel.Context
     @ObservedObject var timelineContext: TimelineViewModel.Context
+    var embedsInRoomDetails = false
     
     private var title: String {
         let pinnedEventIDs = timelineContext.viewState.pinnedEventIDs
@@ -22,13 +23,20 @@ struct PinnedEventsTimelineScreen: View {
     }
     
     var body: some View {
-        content
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
-            .background(.compound.bgCanvasDefault)
-            .interactiveDismissDisabled()
-            .timelineMediaPreview(viewModel: $context.mediaPreviewViewModel)
+        if embedsInRoomDetails {
+            content
+                .environment(\.timelineNewestAtTop, true)
+                .background(.compound.bgCanvasDefault)
+                .timelineMediaPreview(viewModel: $context.mediaPreviewViewModel)
+        } else {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { toolbar }
+                .background(.compound.bgCanvasDefault)
+                .interactiveDismissDisabled()
+                .timelineMediaPreview(viewModel: $context.mediaPreviewViewModel)
+        }
     }
     
     @ViewBuilder

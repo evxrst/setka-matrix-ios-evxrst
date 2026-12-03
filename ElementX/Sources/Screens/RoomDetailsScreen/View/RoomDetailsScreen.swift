@@ -9,56 +9,53 @@
 import Compound
 import PhotosUI
 import SwiftUI
+import SwiftUIIntrospect
 
 struct RoomDetailsScreen: View {
     @Bindable var context: RoomDetailsScreenViewModel.Context
     @ObservedObject private var setkaCustomizationStore = SetkaCustomizationStore.shared
     var setkaAPIService: SetkaAPIServiceProtocol?
+    @ObservedObject var embeddedPages: SetkaRoomInfoEmbeddedPages = .placeholder
 
-    @State private var isTopicExpanded = false
     @State private var wallpaperPickerItem: PhotosPickerItem?
+    @State private var showsMoreSheet = false
+    @State private var infoPage = 0
+    @State private var scrollOffset: CGFloat = 0
+    @State private var topInset: CGFloat = 0
+    @State private var scrollBridge = SetkaRoomInfoScrollBridge()
+    private let expandedHeaderHeight: CGFloat = 360
+    private let collapsedHeaderHeight: CGFloat = 236
     
     var body: some View {
         Form {
-            if context.viewState.dmRecipientInfo != nil {
-                setkaDirectMessageProfileSection
-            } else {
-                roomHeaderSection
-            }
-            
-            topicSection
-            
-            aboutSection
-            
-            // The invitation flow is different for DMs
-            if context.viewState.dmRecipientInfo != nil {
-                inviteToNewRoomSection
-            } else {
-                peopleSection
-            }
-            
-            configurationSection
-            
-            setkaWallpaperSection
-            
-            securitySection
-            
-            if let recipient = context.viewState.dmRecipientInfo?.member {
-                ignoreUserSection(user: recipient)
-            } else if context.viewState.reportRoomEnabled {
-                reportRoomSection
-            }
-            
-            leaveRoomSection
+            profileSpacerSection
+            infoPagesSection
         }
         .compoundList()
         .scrollContentBackground(.hidden)
         .background {
-            if context.viewState.dmRecipientInfo != nil {
-                SetkaProfilePageWallpaper(backgroundMxc: context.viewState.setkaRecipientProfile?.backgroundMxc,
-                                          colorHex: context.viewState.setkaRecipientProfile?.color,
-                                          mediaProvider: context.mediaProvider)
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { topInset = geo.safeAreaInsets.top }
+                    .onChange(of: geo.safeAreaInsets.top) { _, newValue in
+                        topInset = newValue
+                    }
             }
+        }
+        .overlay(alignment: .top) {
+            collapsingHeader
+                .frame(height: headerHeight + topInset)
+                .clipped()
+                .offset(y: -headerSlide)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
+        .toolbarBackground(headerSlide > 80 ? .visible : .hidden, for: .navigationBar)
+        .sheet(isPresented: $showsMoreSheet) {
+            moreSheet
+        }
+        .introspect(.scrollView, on: .supportedVersions) { scrollView in
+            bindScrollOffset(of: scrollView)
         }
         .alert(item: $context.alertInfo)
         .alert(item: $context.leaveRoomAlertItem,
@@ -68,6 +65,19 @@ struct RoomDetailsScreen: View {
                actions: blockUserAlertActions,
                message: blockUserAlertMessage)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                if headerSlide > 150 {
+                    VStack(spacing: 0) {
+                        Text(profileDisplayName)
+                            .font(.compound.bodyMDSemibold)
+                            .lineLimit(1)
+                        Text(profileSubtitle)
+                            .font(.compound.bodyXS)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if context.viewState.canEditBaseInfo {
                     Button(L10n.actionEdit) {
@@ -76,7 +86,7 @@ struct RoomDetailsScreen: View {
                 }
             }
         }
-        .navigationTitle(L10n.screenRoomDetailsTitle)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .track(screen: .RoomDetails)
         .interactiveQuickLook(item: $context.mediaPreviewItem, allowEditing: false)
@@ -147,182 +157,527 @@ struct RoomDetailsScreen: View {
         }
     }
     
-    private var roomHeaderSection: some View {
+    private var headerCollapseDistance: CGFloat {
+        expandedHeaderHeight - collapsedHeaderHeight
+    }
+
+    private var headerShrink: CGFloat {
+        min(max(scrollOffset, 0), headerCollapseDistance)
+    }
+
+    private var headerSlide: CGFloat {
+        max(0, scrollOffset - headerCollapseDistance)
+    }
+
+    private var headerHeight: CGFloat {
+        expandedHeaderHeight - headerShrink
+    }
+
+    private var headerProgress: CGFloat {
+        guard headerCollapseDistance > 0 else { return 0 }
+        return headerShrink / headerCollapseDistance
+    }
+
+    private var profileSpacerSection: some View {
         Section {
-            VStack(spacing: 14) {
-                RoomAvatarImage(avatar: context.viewState.details.avatar,
-                                avatarSize: .custom(104),
-                                mediaProvider: context.mediaProvider) { url in
-                    context.send(viewAction: .displayAvatar(url))
+            Color.clear
+                .frame(height: expandedHeaderHeight)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier(A11yIdentifiers.roomDetailsScreen.avatar)
+            infoActionRow
+                .padding(.top, 4)
+            infoCard
+                .padding(.top, 8)
+        }
+        .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private var collapsingHeader: some View {
+        GeometryReader { geo in
+            let progress = headerProgress
+            let width = geo.size.width
+            let height = geo.size.height
+            let circle: CGFloat = 108
+            let avatarWidth = width + (circle - width) * progress
+            let avatarHeight = height + (circle - height) * progress
+            let avatarTop = (topInset + 8) * progress
+            ZStack(alignment: .top) {
+                Color.black
+                collapsedBackdrop
+                    .opacity(progress)
+                heroPhoto
+                    .frame(width: avatarWidth, height: avatarHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: (circle / 2) * progress, style: .continuous))
+                    .overlay {
+                        LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.62)],
+                                       startPoint: .center,
+                                       endPoint: .bottom)
+                            .opacity(1 - progress)
+                    }
+                    .padding(.top, avatarTop)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .onTapGesture {
+                        if let url = profileAvatarURL {
+                            context.send(viewAction: .displayAvatar(url))
+                        }
+                    }
+                profileNameBlock(centered: true)
+                    .padding(.bottom, 20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .opacity(progress)
+                    .allowsHitTesting(false)
+                profileNameBlock(centered: false)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 20)
+                    .opacity(1 - progress)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var collapsedBackdrop: some View {
+        if let bannerURL {
+            Color.black
+                .overlay {
+                    SetkaProfileRemoteBackgroundMedia(url: bannerURL, mediaProvider: context.mediaProvider) {
+                        Color.black
+                    }
+                    .scaledToFill()
                 }
+                .clipped()
+        } else {
+            Color.black
+        }
+    }
 
-                Text(context.viewState.details.name ?? context.viewState.details.id)
-                    .font(.compound.headingLGBold)
-                    .multilineTextAlignment(.center)
+    @ViewBuilder
+    private var heroPhoto: some View {
+        if let url = profileAvatarURL {
+            Color.clear
+                .overlay {
+                    SetkaProfileRemoteBackgroundMedia(url: url, mediaProvider: context.mediaProvider) {
+                        profileAvatar(size: 108)
+                    }
+                    .scaledToFill()
+                }
+                .clipped()
+        } else {
+            profileAvatar(size: 108)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 
-                Text("\(context.viewState.joinedMembersCount) участников")
+    private func profileNameBlock(centered: Bool) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: 2) {
+            Text(profileDisplayName)
+                .font(.compound.headingLGBold)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Text(profileSubtitle)
+                .font(.compound.bodyMD)
+                .foregroundStyle(.white.opacity(0.84))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+        .padding(.horizontal, centered ? 20 : 0)
+    }
+
+    private var bannerURL: URL? {
+        guard let raw = context.viewState.setkaRecipientProfile?.backgroundMxc?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty else { return nil }
+        return URL(string: raw)
+    }
+
+    private func bindScrollOffset(of scrollView: UIScrollView) {
+        let offset = $scrollOffset
+        let inset = $topInset
+        scrollBridge.onUpdate = { nextOffset, nextInset in
+            if abs(inset.wrappedValue - nextInset) > 0.5 {
+                inset.wrappedValue = nextInset
+            }
+            if abs(offset.wrappedValue - nextOffset) > 0.5 {
+                offset.wrappedValue = nextOffset
+            }
+        }
+        scrollBridge.bind(scrollView)
+    }
+
+    private var infoActionRow: some View {
+        HStack(spacing: 8) {
+            ForEach(infoActions) { action in
+                infoActionControl(action)
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder
+    private func infoActionControl(_ action: SetkaRoomInfoAction) -> some View {
+        switch action {
+        case .share(let url):
+            ShareLink(item: url) {
+                infoActionLabel(title: L10n.actionShare, icon: \.shareIos, isLoading: false)
+            }
+            .buttonStyle(SetkaRoomInfoPressStyle())
+        case .more:
+            Button {
+                showsMoreSheet = true
+            } label: {
+                moreActionLabel
+            }
+            .buttonStyle(SetkaRoomInfoPressStyle())
+        default:
+            Button {
+                perform(action)
+            } label: {
+                infoActionLabel(title: action.title(in: context.viewState),
+                                icon: action.icon(in: context.viewState),
+                                isLoading: action.isMute && context.viewState.isProcessingMuteToggleAction)
+            }
+            .buttonStyle(SetkaRoomInfoPressStyle())
+            .disabled(action.isMute && context.viewState.isProcessingMuteToggleAction)
+        }
+    }
+
+    private func infoActionLabel(title: String,
+                                 icon: KeyPath<CompoundIcons, Image>,
+                                 isLoading: Bool) -> some View {
+        VStack(spacing: 6) {
+            if isLoading {
+                ProgressView()
+                    .tint(.compound.iconPrimary)
+                    .frame(height: 22)
+            } else {
+                CompoundIcon(icon, size: .medium, relativeTo: .compound.bodyMD)
+                    .foregroundStyle(.compound.iconPrimary)
+            }
+            Text(title)
+                .font(.compound.bodyXS)
+                .foregroundStyle(.compound.textSecondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background { infoChromeFill(in: RoundedRectangle(cornerRadius: 16, style: .continuous)) }
+    }
+
+    private var moreActionLabel: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.compound.iconPrimary)
+                .frame(height: 22)
+            Text("Ещё")
+                .font(.compound.bodyXS)
+                .foregroundStyle(.compound.textSecondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background { infoChromeFill(in: RoundedRectangle(cornerRadius: 16, style: .continuous)) }
+    }
+
+    private var infoCard: some View {
+        let rows = profileInfoRows
+        return Group {
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.title)
+                                .font(.compound.bodySM)
+                                .foregroundStyle(.compound.textSecondary)
+                            Text(row.value)
+                                .font(.compound.bodyLG)
+                                .foregroundStyle(row.accent ? Color.compound.textActionAccent : Color.compound.textPrimary)
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            context.send(viewAction: .copyProfileValue(row.value))
+                        }
+                    }
+                }
+                .padding(16)
+                .background { infoChromeFill(in: RoundedRectangle(cornerRadius: 18, style: .continuous)) }
+                .padding(.horizontal, 12)
+            }
+        }
+    }
+
+    private var infoTabStrip: some View {
+        Picker("", selection: $infoPage) {
+            ForEach(Array(infoTabs.enumerated()), id: \.offset) { index, tab in
+                Text(tab.title)
+                    .tag(index)
+            }
+        }
+        .pickerStyle(.segmented)
+        .textCase(nil)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private var infoPagesSection: some View {
+        Section {
+            infoTabPage
+        } header: {
+            infoTabStrip
+        }
+        .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private var embeddedPageHeight: CGFloat {
+        max(480, UIScreen.main.bounds.height - 150)
+    }
+
+    private var infoTabPage: some View {
+        embeddedPage
+            .frame(maxWidth: .infinity)
+            .frame(height: embeddedPages.views[infoPage] == nil ? 280 : embeddedPageHeight)
+            .clipped()
+            .animation(.spring(duration: 0.35, bounce: 0.05), value: infoPage)
+            .simultaneousGesture(infoPageDrag)
+            .onAppear { embeddedPages.request(infoPage) }
+            .onChange(of: infoPage) { _, page in
+                embeddedPages.request(page)
+            }
+    }
+
+    @ViewBuilder
+    private var embeddedPage: some View {
+        if let page = embeddedPages.views[infoPage] {
+            page
+        } else if embeddedPages.failedPages.contains(infoPage) {
+            VStack(spacing: 12) {
+                Text("Не удалось загрузить")
+                    .font(.compound.bodyLG)
+                    .foregroundStyle(.compound.textSecondary)
+                Button("Повторить") {
+                    embeddedPages.retry(infoPage)
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if embeddedPages.canLoad {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if infoTabs.indices.contains(infoPage) {
+            infoTabPageContent(infoTabs[infoPage], index: infoPage)
+        }
+    }
+
+    private func infoTabPageContent(_ tab: SetkaRoomInfoTab, index: Int) -> some View {
+        Button {
+            context.send(viewAction: tab.action)
+        } label: {
+            VStack(spacing: 14) {
+                CompoundIcon(tab.icon, size: .custom(44), relativeTo: .compound.headingLGBold)
+                    .foregroundStyle(.compound.iconSecondary)
+                Text(tab.title)
+                    .font(.compound.headingMDBold)
+                    .foregroundStyle(.compound.textPrimary)
+                Text(tab.subtitle)
                     .font(.compound.bodyMD)
                     .foregroundStyle(.compound.textSecondary)
-
-                roomInfoActionsRow
-                roomInfoTabsRow
-
-                if !context.viewState.shortcuts.isEmpty {
-                    headerSectionShortcuts
-                        .padding(.top, 4)
+                    .multilineTextAlignment(.center)
+                if index == 2, !context.viewState.pinnedEventsActionState.isLoading {
+                    Text(context.viewState.pinnedEventsActionState.count)
+                        .font(.compound.bodySMSemibold)
+                        .foregroundStyle(.compound.textSecondary)
                 }
             }
-            .padding(.vertical, 10)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 36)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .contentShape(Rectangle())
         }
-        .listRowInsets(.init(top: 8, leading: 16, bottom: 8, trailing: 16))
-        .listRowBackground(Color.clear)
-        .accessibilityIdentifier(A11yIdentifiers.roomDetailsScreen.avatar)
+        .buttonStyle(.plain)
     }
 
-    private var roomInfoActionsRow: some View {
-        HStack(spacing: 10) {
-            roomInfoActionButton(title: context.viewState.notificationShortcutButtonTitle,
-                                 icon: context.viewState.notificationShortcutButtonIcon,
-                                 action: { context.send(viewAction: .processToggleMuteNotifications) },
-                                 isLoading: context.viewState.isProcessingMuteToggleAction)
-            roomInfoActionButton(title: L10n.commonPeople,
-                                 icon: \.user,
-                                 action: { context.send(viewAction: .processTapPeople) })
-            roomInfoActionButton(title: L10n.screenMediaBrowserTitle,
-                                 icon: \.image,
-                                 action: { context.send(viewAction: .processTapMediaEvents) })
-            if context.viewState.canEditBaseInfo {
-                roomInfoActionButton(title: L10n.actionEdit,
-                                     icon: \.edit,
-                                     action: { context.send(viewAction: .processTapEdit) })
-            }
-        }
-    }
-
-    private var roomInfoTabsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                roomInfoTabButton(title: "Members") {
-                    context.send(viewAction: .processTapPeople)
-                }
-                roomInfoTabButton(title: "Media") {
-                    context.send(viewAction: .processTapMediaEvents)
-                }
-                roomInfoTabButton(title: "Pinned") {
-                    context.send(viewAction: .processTapPinnedEvents)
-                }
-                roomInfoTabButton(title: "Polls") {
-                    context.send(viewAction: .processTapPolls)
+    private var infoPageDrag: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > abs(dy), abs(dx) > 48 else { return }
+                let next = infoPage + (dx < 0 ? 1 : -1)
+                guard infoTabs.indices.contains(next) else { return }
+                withAnimation(.spring(duration: 0.35, bounce: 0.05)) {
+                    infoPage = next
                 }
             }
-            .padding(.horizontal, 2)
-        }
     }
 
-    private func roomInfoActionButton(title: String,
-                                      icon: KeyPath<CompoundIcons, Image>,
-                                      action: @escaping () -> Void,
-                                      isLoading: Bool = false) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                if isLoading {
-                    ProgressView()
-                        .tint(.compound.iconSecondary)
-                        .frame(height: 20)
+    private var moreSheet: some View {
+        ElementNavigationStack {
+            Form {
+                topicSection
+                if context.viewState.dmRecipientInfo != nil {
+                    profileSection
+                    inviteToNewRoomSection
                 } else {
-                    CompoundIcon(icon, size: .medium, relativeTo: .compound.bodyMD)
-                        .foregroundStyle(.compound.iconSecondary)
+                    peopleSection
                 }
-                Text(title)
-                    .font(.compound.bodyXS)
-                    .foregroundStyle(.compound.textSecondary)
-                    .lineLimit(1)
+                configurationSection
+                setkaWallpaperSection
+                securitySection
+                if let recipient = context.viewState.dmRecipientInfo?.member {
+                    ignoreUserSection(user: recipient)
+                } else if context.viewState.reportRoomEnabled {
+                    reportRoomSection
+                }
+                leaveRoomSection
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(Color.compound.bgSubtleSecondary.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func roomInfoTabButton(title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.compound.bodySMSemibold)
-                .foregroundStyle(.compound.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.compound.bgSubtleSecondary.opacity(0.72), in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var setkaDirectMessageProfileSection: some View {
-        Section {
-            if let recipient = context.viewState.dmRecipientInfo?.member {
-                let profile = context.viewState.setkaRecipientProfile
-                let displayName = SetkaAppServices.shared.contactDisplayName(for: context.viewState.details.id)
-                    ?? recipient.name
-                    ?? recipient.id
-                SetkaProfileHeaderView(displayName: displayName,
-                                       colorHex: profile?.color,
-                                       backgroundMxc: profile?.backgroundMxc,
-                                       badgeEmojiMxc: profile?.badgeEmojiMxc,
-                                       statusEmojiMxc: profile?.statusEmojiMxc,
-                                       subtitle: context.viewState.setkaRecipientPresenceText,
-                                       detailsText: recipient.id,
-                                       mediaProvider: context.mediaProvider) {
-                    LoadableAvatarImage(url: recipient.avatarURL,
-                                        name: recipient.name,
-                                        contentID: recipient.id,
-                                        avatarSize: .user(on: .memberDetails),
-                                        mediaProvider: context.mediaProvider)
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                
-                setkaRecipientInfoCard()
-
-                if !context.viewState.shortcuts.isEmpty {
-                    headerSectionShortcuts
-                        .padding(.top, 8)
+            .compoundList()
+            .navigationTitle("Ещё")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.actionDone) {
+                        showsMoreSheet = false
+                    }
                 }
             }
         }
+        .presentationDetents([.medium, .large])
     }
-    
+
     @ViewBuilder
-    private func setkaRecipientInfoCard() -> some View {
-        let rows = setkaRecipientInfoRows()
-        if !rows.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.value)
-                            .font(.compound.bodyLGSemibold)
-                            .foregroundColor(.compound.textPrimary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                        Text(row.title)
-                            .font(.compound.bodySM)
-                            .foregroundColor(.compound.textSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        context.send(viewAction: .copyProfileValue(row.value))
-                    }
-                    
-                    if index < rows.count - 1 {
-                        Divider()
-                            .padding(.leading, 16)
-                    }
-                }
+    private func profileAvatar(size: CGFloat) -> some View {
+        if let recipient = context.viewState.dmRecipientInfo?.member {
+            LoadableAvatarImage(url: recipient.avatarURL,
+                                name: recipient.name,
+                                contentID: recipient.id,
+                                avatarSize: .custom(size),
+                                mediaProvider: context.mediaProvider)
+        } else {
+            RoomAvatarImage(avatar: context.viewState.details.avatar,
+                            avatarSize: .custom(size),
+                            mediaProvider: context.mediaProvider)
+        }
+    }
+
+    private var profileDisplayName: String {
+        if let recipient = context.viewState.dmRecipientInfo?.member {
+            return SetkaAppServices.shared.contactDisplayName(for: context.viewState.details.id)
+                ?? recipient.name
+                ?? recipient.id
+        }
+        return context.viewState.details.name ?? context.viewState.details.id
+    }
+
+    private var profileSubtitle: String {
+        if let presence = context.viewState.setkaRecipientPresenceText, !presence.isEmpty {
+            return presence
+        }
+        if context.viewState.dmRecipientInfo != nil {
+            return context.viewState.dmRecipientInfo?.member.id ?? ""
+        }
+        return "\(context.viewState.joinedMembersCount) участников"
+    }
+
+    private var profileAvatarURL: URL? {
+        if let url = context.viewState.dmRecipientInfo?.member.avatarURL {
+            return url
+        }
+        switch context.viewState.details.avatar {
+        case .room(_, _, let url), .space(_, _, let url):
+            return url
+        case .heroes(let users):
+            return users.first?.avatarURL
+        case .tombstoned:
+            return nil
+        }
+    }
+
+    private var infoActions: [SetkaRoomInfoAction] {
+        var items: [SetkaRoomInfoAction] = []
+        if context.viewState.canJoinCall, !ProcessInfo.processInfo.isiOSAppOnMac {
+            items.append(.call(voice: context.viewState.isDirect))
+        }
+        items.append(.mute)
+        if let link = context.viewState.dmRecipientInfo?.member.permalink ?? context.viewState.permalink {
+            items.append(.share(link))
+        }
+        items.append(.more)
+        return Array(items.prefix(4))
+    }
+
+    private var infoTabs: [SetkaRoomInfoTab] {
+        [
+            SetkaRoomInfoTab(title: L10n.screenMediaBrowserListModeMedia,
+                             subtitle: "Фото и видео",
+                             icon: \.image,
+                             action: .processTapMediaEvents),
+            SetkaRoomInfoTab(title: L10n.screenMediaBrowserListModeFiles,
+                             subtitle: "Файлы и музыка",
+                             icon: \.document,
+                             action: .processTapMediaEvents),
+            SetkaRoomInfoTab(title: "Закрепы",
+                             subtitle: "Сообщения, которые закрепили",
+                             icon: \.pin,
+                             action: .processTapPinnedEvents),
+            SetkaRoomInfoTab(title: L10n.screenPollsHistoryTitle,
+                             subtitle: "Опросы комнаты",
+                             icon: \.polls,
+                             action: .processTapPolls)
+        ]
+    }
+
+    private var profileInfoRows: [SetkaRoomInfoFact] {
+        if context.viewState.dmRecipientInfo != nil {
+            return setkaRecipientInfoRows().map { row in
+                SetkaRoomInfoFact(title: row.title,
+                                  value: row.value,
+                                  accent: row.title == "Телефон" || row.title == "Почта")
             }
-            .background(Color.compound.bgSubtleSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+        }
+        var rows: [SetkaRoomInfoFact] = []
+        if let topic = context.viewState.topicSummary, !topic.characters.isEmpty {
+            rows.append(SetkaRoomInfoFact(title: L10n.commonTopic, value: String(topic.characters), accent: false))
+        }
+        if let alias = context.viewState.details.canonicalAlias, !alias.isEmpty {
+            rows.append(SetkaRoomInfoFact(title: "Адрес", value: alias, accent: true))
+        }
+        return rows
+    }
+
+    private func perform(_ action: SetkaRoomInfoAction) {
+        switch action {
+        case .call(let voice):
+            context.send(viewAction: .processTapCall(isVoiceCall: voice))
+        case .mute:
+            context.send(viewAction: .processToggleMuteNotifications)
+        case .media:
+            context.send(viewAction: .processTapMediaEvents)
+        case .people:
+            context.send(viewAction: .processTapPeople)
+        case .invite:
+            context.send(viewAction: .processTapInvite)
+        case .edit:
+            context.send(viewAction: .processTapEdit)
+        case .share:
+            break
+        case .more:
+            showsMoreSheet = true
+        }
+    }
+
+    @ViewBuilder
+    private func infoChromeFill<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26, *) {
+            shape.fill(Color.clear).glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(.ultraThinMaterial)
         }
     }
     
@@ -348,94 +703,18 @@ struct RoomDetailsScreen: View {
         return rows
     }
 
-    private var headerSectionShortcuts: some View {
-        HStack(spacing: 8) {
-            ForEach(context.viewState.shortcuts, id: \.self) { shortcut in
-                switch shortcut {
-                case .mute:
-                    toggleMuteButton
-                case .share(let permalink):
-                    ShareLink(item: permalink) {
-                        CompoundIcon(\.shareIos)
-                    }
-                    .buttonStyle(FormActionButtonStyle(title: L10n.actionShare))
-                case .voiceCall:
-                    Button {
-                        context.send(viewAction: .processTapCall(isVoiceCall: true))
-                    } label: {
-                        CompoundIcon(\.voiceCall)
-                    }
-                    .accessibilityLabel(L10n.a11yStartVoiceCall)
-                    .buttonStyle(FormActionButtonStyle(title: L10n.actionCall))
-                case .videoCall:
-                    Button {
-                        context.send(viewAction: .processTapCall(isVoiceCall: false))
-                    } label: {
-                        CompoundIcon(\.videoCall)
-                    }
-                    .accessibilityLabel(L10n.a11yStartVideoCall)
-                    .buttonStyle(FormActionButtonStyle(title: L10n.commonVideo))
-                case .invite:
-                    Button {
-                        context.send(viewAction: .processTapInvite)
-                    } label: {
-                        CompoundIcon(\.userAdd)
-                    }
-                    .buttonStyle(FormActionButtonStyle(title: L10n.actionInvite))
-                }
-            }
-        }
-        .padding(.top, 32)
-    }
-    
     @ViewBuilder
     private var topicSection: some View {
-        if context.viewState.hasTopicSection {
+        if context.viewState.hasTopicSection,
+           context.viewState.topicSummary?.characters.isEmpty != false {
             Section {
-                if let topic = context.viewState.topic, !topic.characters.isEmpty, let topicSummary = context.viewState.topicSummary {
-                    ListRow(kind: .custom {
-                        Text(isTopicExpanded ? topic : topicSummary)
-                            .font(.compound.bodySM)
-                            .foregroundColor(.compound.textSecondary)
-                            .lineLimit(isTopicExpanded ? nil : 3)
-                            .accentColor(.compound.textLinkExternal)
-                            .padding(ListRowPadding.insets)
-                            .textSelection(.enabled)
-                    })
-                    .onTapGesture {
-                        isTopicExpanded.toggle()
-                    }
-                } else {
-                    ListRow(label: .plain(title: L10n.screenRoomDetailsAddTopicTitle),
-                            kind: .button { context.send(viewAction: .processTapAddTopic) })
-                        .accessibilityIdentifier(A11yIdentifiers.roomDetailsScreen.addTopic)
-                }
+                ListRow(label: .plain(title: L10n.screenRoomDetailsAddTopicTitle),
+                        kind: .button { context.send(viewAction: .processTapAddTopic) })
+                    .accessibilityIdentifier(A11yIdentifiers.roomDetailsScreen.addTopic)
             } header: {
                 Text(L10n.commonTopic)
                     .compoundListSectionHeader()
             }
-        }
-    }
-    
-    private var aboutSection: some View {
-        Section {
-            ListRow(label: .default(title: L10n.screenMediaBrowserTitle, icon: \.image),
-                    kind: .navigationLink {
-                        context.send(viewAction: .processTapMediaEvents)
-                    })
-            
-            ListRow(label: .default(title: L10n.screenRoomDetailsPinnedEventsRowTitle, icon: \.pin),
-                    details: context.viewState.pinnedEventsActionState.isLoading ? .isWaiting(true) : .title(context.viewState.pinnedEventsActionState.count),
-                    kind: context.viewState.pinnedEventsActionState.isLoading ? .label : .navigationLink {
-                        context.send(viewAction: .processTapPinnedEvents)
-                    })
-                    .disabled(context.viewState.pinnedEventsActionState.isLoading)
-            
-            ListRow(label: .default(title: L10n.screenPollsHistoryTitle, icon: \.polls),
-                    kind: .navigationLink {
-                        context.send(viewAction: .processTapPolls)
-                    })
-                    .accessibilityIdentifier(A11yIdentifiers.roomDetailsScreen.pollsHistory)
         }
     }
     
@@ -533,20 +812,6 @@ struct RoomDetailsScreen: View {
         }
     }
     
-    private var toggleMuteButton: some View {
-        Button {
-            context.send(viewAction: .processToggleMuteNotifications)
-        } label: {
-            if context.viewState.isProcessingMuteToggleAction {
-                ProgressView()
-            } else {
-                CompoundIcon(context.viewState.notificationShortcutButtonIcon)
-            }
-        }
-        .buttonStyle(FormActionButtonStyle(title: context.viewState.notificationShortcutButtonTitle))
-        .disabled(context.viewState.isProcessingMuteToggleAction)
-    }
-    
     @ViewBuilder
     private var securitySection: some View {
         if context.viewState.isEncrypted {
@@ -619,6 +884,135 @@ struct RoomDetailsScreen: View {
     
     private func blockUserAlertMessage(_ item: RoomDetailsScreenViewStateBindings.IgnoreUserAlertItem) -> some View {
         Text(item.description)
+    }
+}
+
+/// Coalesces scroll callbacks to one update per turn and ignores sub-point jitter.
+/// A raw KVO observer was allocating a task on every offset tick and redrawing the profile in a loop.
+private final class SetkaRoomInfoScrollBridge {
+    var onUpdate: ((CGFloat, CGFloat) -> Void)?
+    private var observation: NSKeyValueObservation?
+    private var scheduled = false
+    private var offset: CGFloat = 0
+    private var inset: CGFloat = 0
+
+    func bind(_ scrollView: UIScrollView) {
+        guard observation == nil else { return }
+        observation = scrollView.observe(\.contentOffset, options: [.initial, .new]) { [weak self] scrollView, _ in
+            guard let self else { return }
+            let inset = scrollView.adjustedContentInset.top
+            self.inset = inset
+            self.offset = max(0, scrollView.contentOffset.y + inset)
+            guard !scheduled else { return }
+            scheduled = true
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.scheduled = false
+                self.onUpdate?(self.offset, self.inset)
+            }
+        }
+    }
+}
+
+private struct SetkaRoomInfoFact {
+    let title: String
+    let value: String
+    let accent: Bool
+}
+
+private struct SetkaRoomInfoTab {
+    let title: String
+    let subtitle: String
+    let icon: KeyPath<CompoundIcons, Image>
+    let action: RoomDetailsScreenViewAction
+}
+
+private enum SetkaRoomInfoAction: Identifiable {
+    case call(voice: Bool)
+    case mute
+    case media
+    case people
+    case invite
+    case edit
+    case share(URL)
+    case more
+
+    var id: String {
+        switch self {
+        case .call(let voice):
+            "call-\(voice)"
+        case .mute:
+            "mute"
+        case .media:
+            "media"
+        case .people:
+            "people"
+        case .invite:
+            "invite"
+        case .edit:
+            "edit"
+        case .share(let url):
+            "share-\(url.absoluteString)"
+        case .more:
+            "more"
+        }
+    }
+
+    var isMute: Bool {
+        if case .mute = self { return true }
+        return false
+    }
+
+    @MainActor
+    func title(in state: RoomDetailsScreenViewState) -> String {
+        switch self {
+        case .call(let voice):
+            voice ? L10n.actionCall : L10n.commonVideo
+        case .mute:
+            state.notificationShortcutButtonTitle
+        case .media:
+            L10n.screenMediaBrowserTitle
+        case .people:
+            L10n.commonPeople
+        case .invite:
+            L10n.actionInvite
+        case .edit:
+            L10n.actionEdit
+        case .share:
+            L10n.actionShare
+        case .more:
+            "Ещё"
+        }
+    }
+
+    @MainActor
+    func icon(in state: RoomDetailsScreenViewState) -> KeyPath<CompoundIcons, Image> {
+        switch self {
+        case .call(let voice):
+            voice ? \.voiceCall : \.videoCall
+        case .mute:
+            state.notificationShortcutButtonIcon
+        case .media:
+            \.image
+        case .people:
+            \.user
+        case .invite:
+            \.userAdd
+        case .edit:
+            \.edit
+        case .share:
+            \.shareIos
+        case .more:
+            \.settings
+        }
+    }
+}
+
+private struct SetkaRoomInfoPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(duration: 0.28, bounce: 0.2), value: configuration.isPressed)
     }
 }
 

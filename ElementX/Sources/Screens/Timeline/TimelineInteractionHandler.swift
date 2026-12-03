@@ -556,7 +556,11 @@ class TimelineInteractionHandler {
     private func pendingAudioItemIDs() -> [TimelineItemIdentifier] {
         preloadCandidateItems.compactMap { item -> TimelineItemIdentifier? in
             let isVideoNote = (item as? VideoRoomTimelineItem).map { SetkaTimelineHelper.isVideoNote(filename: $0.content.filename) } ?? false
-            let isAudio = item is VoiceMessageRoomTimelineItem || item is AudioRoomTimelineItem
+            let isAudioFile = (item as? FileRoomTimelineItem).map { file in
+                SetkaTimelineHelper.isAudioFile(filename: file.content.filename,
+                                                mimeType: file.content.contentType?.preferredMIMEType ?? file.content.source?.mimeType)
+            } ?? false
+            let isAudio = item is VoiceMessageRoomTimelineItem || item is AudioRoomTimelineItem || isAudioFile
             guard isAudio || isVideoNote else { return nil }
 
             let trackingKey = isVideoNote
@@ -823,6 +827,18 @@ class TimelineInteractionHandler {
                                       cacheKey: cacheKey)
         }
 
+        if let fileRoomTimelineItem = timelineItem as? FileRoomTimelineItem,
+           SetkaTimelineHelper.isAudioFile(filename: fileRoomTimelineItem.content.filename,
+                                           mimeType: fileRoomTimelineItem.content.contentType?.preferredMIMEType ?? fileRoomTimelineItem.content.source?.mimeType),
+           let source = fileRoomTimelineItem.content.source {
+            return ResolvedAudioMedia(source: source,
+                                      body: fileRoomTimelineItem.content.filename,
+                                      isVoiceMessage: false,
+                                      isVideoNoteFile: false,
+                                      contentTypeHint: fileRoomTimelineItem.content.contentType?.preferredMIMEType ?? source.mimeType,
+                                      cacheKey: cacheKey)
+        }
+
         if let videoRoomTimelineItem = timelineItem as? VideoRoomTimelineItem,
            SetkaTimelineHelper.isVideoNote(filename: videoRoomTimelineItem.content.filename) {
             let source = videoRoomTimelineItem.content.videoInfo.source
@@ -904,6 +920,12 @@ class TimelineInteractionHandler {
             title = audioRoomTimelineItem.content.filename
             duration = audioRoomTimelineItem.content.duration
             waveform = audioRoomTimelineItem.content.waveform
+        } else if let fileRoomTimelineItem = timelineItem as? FileRoomTimelineItem,
+                  SetkaTimelineHelper.isAudioFile(filename: fileRoomTimelineItem.content.filename,
+                                                  mimeType: fileRoomTimelineItem.content.contentType?.preferredMIMEType ?? fileRoomTimelineItem.content.source?.mimeType) {
+            title = fileRoomTimelineItem.content.filename
+            duration = 0
+            waveform = nil
         } else if let videoRoomTimelineItem = timelineItem as? VideoRoomTimelineItem,
                   SetkaTimelineHelper.isVideoNote(filename: videoRoomTimelineItem.content.filename) {
             title = SetkaTimelineHelper.displayName(filename: videoRoomTimelineItem.content.filename,

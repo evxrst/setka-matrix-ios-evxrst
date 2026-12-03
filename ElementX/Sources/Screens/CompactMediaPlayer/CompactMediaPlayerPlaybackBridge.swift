@@ -19,8 +19,13 @@ final class CompactMediaPlayerPlaybackBridge {
 
     private final class WeakTimeline {
         weak var value: AnyObject?
-        init(_ value: TimelineViewModelProtocol) { self.value = value as AnyObject }
-        var timelineViewModel: TimelineViewModelProtocol? { value as? TimelineViewModelProtocol }
+        init(_ value: TimelineViewModelProtocol) {
+            self.value = value as AnyObject
+        }
+
+        var timelineViewModel: TimelineViewModelProtocol? {
+            value as? TimelineViewModelProtocol
+        }
     }
 
     private weak var player: CompactMediaPlayerModel?
@@ -50,6 +55,11 @@ final class CompactMediaPlayerPlaybackBridge {
         if playbackRoomID == roomID || player?.isVisible != true {
             activate(roomID: roomID, timelineViewModel: timelineViewModel)
         }
+    }
+
+    /// Shows the mini-player for a timeline item that was started outside the chat bubble.
+    func present(playerState: AudioPlayerState, playlist: [CompactMediaPlayerItem]) {
+        player?.show(for: playerState, playlist: playlist)
     }
 
     /// Called by timeline media views when playback starts, so the player follows that room.

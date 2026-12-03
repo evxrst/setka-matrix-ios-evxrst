@@ -9,6 +9,14 @@
 import Combine
 import SwiftUI
 
+struct SetkaRoomInfoTimelineServices {
+    let mediaPlayerProvider: MediaPlayerProviderProtocol
+    let appMediator: AppMediatorProtocol
+    let emojiProvider: EmojiProviderProtocol
+    let linkMetadataProvider: LinkMetadataProviderProtocol
+    let timelineControllerFactory: TimelineControllerFactoryProtocol
+}
+
 struct RoomDetailsScreenCoordinatorParameters {
     let roomProxy: JoinedRoomProxyProtocol
     let userSession: UserSessionProtocol
@@ -17,6 +25,7 @@ struct RoomDetailsScreenCoordinatorParameters {
     let notificationSettings: NotificationSettingsProxyProtocol
     let attributedStringBuilder: AttributedStringBuilderProtocol
     let appSettings: AppSettings
+    var timelineServices: SetkaRoomInfoTimelineServices?
 }
 
 enum RoomDetailsScreenCoordinatorAction {
@@ -36,12 +45,24 @@ enum RoomDetailsScreenCoordinatorAction {
     case presentSecurityAndPrivacyScreen
     case presentReportRoomScreen
     case transferOwnership
+    case focusEvent(eventID: String, threadRootEventID: String?, pin: Bool)
+    case forwardMessage(MessageForwardingItem)
+    case editPoll(pollStartID: String, poll: Poll, timelineController: TimelineControllerProtocol)
+    case displayUser(userID: String)
 }
 
 final class RoomDetailsScreenCoordinator: CoordinatorProtocol {
     private var viewModel: RoomDetailsScreenViewModelProtocol
+    private let parameters: RoomDetailsScreenCoordinatorParameters
     private let isSpace: Bool
     private let setkaAPIService: SetkaAPIService
+    private let embeddedPages = SetkaRoomInfoEmbeddedPages()
+    private var mediaCoordinator: MediaEventsTimelineScreenCoordinator?
+    private var filesGalleryCoordinator: MediaEventsTimelineScreenCoordinator?
+    private var pinnedCoordinator: PinnedEventsTimelineScreenCoordinator?
+    private var pollsCoordinator: RoomPollsHistoryScreenCoordinator?
+    private var pollsTimelineController: TimelineControllerProtocol?
+    private var pinnedTimelineController: TimelineControllerProtocol?
     
     private let actionsSubject: PassthroughSubject<RoomDetailsScreenCoordinatorAction, Never> = .init()
     private var cancellables = Set<AnyCancellable>()
@@ -51,6 +72,7 @@ final class RoomDetailsScreenCoordinator: CoordinatorProtocol {
     }
     
     init(parameters: RoomDetailsScreenCoordinatorParameters) {
+        self.parameters = parameters
         isSpace = parameters.roomProxy.infoPublisher.value.isSpace
         setkaAPIService = SetkaAPIService(clientProxy: parameters.userSession.clientProxy)
         viewModel = RoomDetailsScreenViewModel(roomProxy: parameters.roomProxy,
@@ -61,6 +83,13 @@ final class RoomDetailsScreenCoordinator: CoordinatorProtocol {
                                                attributedStringBuilder: parameters.attributedStringBuilder,
                                                appSettings: parameters.appSettings,
                                                setkaAPIService: setkaAPIService)
+        if parameters.timelineServices != nil {
+            embeddedPages.loadPage = { [weak self] page in
+                Task { @MainActor in
+                    await self?.buildEmbedded(page: page)
+                }
+            }
+        }
     }
     
     // MARK: - Public
@@ -110,6 +139,9 @@ final class RoomDetailsScreenCoordinator: CoordinatorProtocol {
     
     func stop() {
         viewModel.stop()
+        mediaCoordinator?.stop()
+        filesGalleryCoordinator?.stop()
+        pinnedCoordinator?.stop()
     }
     
     func toPresentable() -> AnyView {
@@ -117,7 +149,206 @@ final class RoomDetailsScreenCoordinator: CoordinatorProtocol {
             AnyView(SpaceSettingsScreen(context: viewModel.context))
         } else {
             AnyView(RoomDetailsScreen(context: viewModel.context,
-                                      setkaAPIService: setkaAPIService))
+                                      setkaAPIService: setkaAPIService,
+                                      embeddedPages: embeddedPages))
         }
+    }
+
+    @MainActor
+    private func buildEmbedded(page: Int) async {
+        guard let services = parameters.timelineServices else {
+            embeddedPages.fail(page)
+            return
+        }
+        let roomProxy = parameters.roomProxy
+        let userSession = parameters.userSession
+        let userID = userSession.clientProxy.userID
+        let timelineItemFactory = RoomTimelineItemFactory(userID: userID,
+                                                          attributedStringBuilder: AttributedStringBuilder(mentionBuilder: MentionBuilder()),
+                                                          stateEventStringBuilder: RoomStateEventStringBuilder(userID: userID))
+        switch page {
+        case 0:
+            await buildGallery(page: 0,
+                               mode: .media,
+                               services: services,
+                               roomProxy: roomProxy,
+                               userSession: userSession,
+                               timelineItemFactory: timelineItemFactory)
+        case 1:
+            await buildGallery(page: 1,
+                               mode: .files,
+                               services: services,
+                               roomProxy: roomProxy,
+                               userSession: userSession,
+                               timelineItemFactory: timelineItemFactory)
+        case 2:
+            await buildPinned(services: services,
+                              roomProxy: roomProxy,
+                              userSession: userSession,
+                              timelineItemFactory: timelineItemFactory)
+        case 3:
+            buildPolls(services: services, roomProxy: roomProxy, userSession: userSession, timelineItemFactory: timelineItemFactory)
+        default:
+            await MainActor.run { embeddedPages.fail(page) }
+        }
+    }
+
+    @MainActor
+    private func buildGallery(page: Int,
+                              mode: MediaEventsTimelineScreenMode,
+                              services: SetkaRoomInfoTimelineServices,
+                              roomProxy: JoinedRoomProxyProtocol,
+                              userSession: UserSessionProtocol,
+                              timelineItemFactory: RoomTimelineItemFactoryProtocol) async {
+        let allowed: [TimelineAllowedMessageType] = mode == .media ? [.image, .video] : [.file, .audio]
+        guard case let .success(timelineController) = await services.timelineControllerFactory.buildMessageFilteredTimelineController(focus: .live,
+                                                                                                                                      allowedMessageTypes: allowed,
+                                                                                                                                      presentation: .mediaFilesScreen,
+                                                                                                                                      roomProxy: roomProxy,
+                                                                                                                                      timelineItemFactory: timelineItemFactory,
+                                                                                                                                      mediaProvider: userSession.mediaProvider) else {
+            await MainActor.run { embeddedPages.fail(page) }
+            return
+        }
+        let coordinator = MediaEventsTimelineScreenCoordinator(parameters: .init(roomProxy: roomProxy,
+                                                                                 mediaTimelineController: timelineController,
+                                                                                 filesTimelineController: timelineController,
+                                                                                 userSession: userSession,
+                                                                                 mediaPlayerProvider: services.mediaPlayerProvider,
+                                                                                 appMediator: services.appMediator,
+                                                                                 appSettings: parameters.appSettings,
+                                                                                 analytics: parameters.analyticsService,
+                                                                                 emojiProvider: services.emojiProvider,
+                                                                                 linkMetadataProvider: services.linkMetadataProvider,
+                                                                                 userIndicatorController: parameters.userIndicatorController,
+                                                                                 timelineControllerFactory: services.timelineControllerFactory,
+                                                                                 embeddedScreenMode: mode))
+        coordinator.actions.sink { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .viewInRoomTimeline(let itemID):
+                guard let eventID = itemID.eventID else { return }
+                actionsSubject.send(.focusEvent(eventID: eventID, threadRootEventID: nil, pin: false))
+            case .displayMessageForwarding(let item):
+                actionsSubject.send(.forwardMessage(item))
+            }
+        }
+        .store(in: &cancellables)
+        if mode == .media {
+            mediaCoordinator = coordinator
+        } else {
+            filesGalleryCoordinator = coordinator
+        }
+        let view = coordinator.embeddedView(mode: mode)
+        await MainActor.run { embeddedPages.store(page, view: view) }
+    }
+
+    @MainActor
+    private func buildPinned(services: SetkaRoomInfoTimelineServices,
+                             roomProxy: JoinedRoomProxyProtocol,
+                             userSession: UserSessionProtocol,
+                             timelineItemFactory: RoomTimelineItemFactoryProtocol) async {
+        guard case let .success(timelineController) = await services.timelineControllerFactory.buildPinnedEventsTimelineController(roomProxy: roomProxy,
+                                                                                                                                   timelineItemFactory: timelineItemFactory,
+                                                                                                                                   mediaProvider: userSession.mediaProvider) else {
+            await MainActor.run { embeddedPages.fail(2) }
+            return
+        }
+        pinnedTimelineController = timelineController
+        let coordinator = PinnedEventsTimelineScreenCoordinator(parameters: .init(roomProxy: roomProxy,
+                                                                                  timelineController: timelineController,
+                                                                                  userSession: userSession,
+                                                                                  mediaPlayerProvider: services.mediaPlayerProvider,
+                                                                                  appMediator: services.appMediator,
+                                                                                  appSettings: parameters.appSettings,
+                                                                                  analytics: parameters.analyticsService,
+                                                                                  emojiProvider: services.emojiProvider,
+                                                                                  linkMetadataProvider: services.linkMetadataProvider,
+                                                                                  timelineControllerFactory: services.timelineControllerFactory,
+                                                                                  userIndicatorController: parameters.userIndicatorController))
+        coordinator.start()
+        coordinator.actions.sink { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .dismiss:
+                break
+            case .displayUser(let userID):
+                actionsSubject.send(.displayUser(userID: userID))
+            case .displayMessageForwarding(let forwardingItem):
+                actionsSubject.send(.forwardMessage(forwardingItem))
+            case .displayRoomScreenWithFocussedPin(let eventID, let threadRootEventID):
+                actionsSubject.send(.focusEvent(eventID: eventID, threadRootEventID: threadRootEventID, pin: true))
+            case .presentLocationViewer, .presentLiveLocationViewer:
+                break
+            }
+        }
+        .store(in: &cancellables)
+        pinnedCoordinator = coordinator
+        let view = coordinator.embeddedView()
+        await MainActor.run { embeddedPages.store(2, view: view) }
+    }
+
+    @MainActor
+    private func buildPolls(services: SetkaRoomInfoTimelineServices,
+                            roomProxy: JoinedRoomProxyProtocol,
+                            userSession: UserSessionProtocol,
+                            timelineItemFactory: RoomTimelineItemFactoryProtocol) {
+        let timelineController = services.timelineControllerFactory.buildTimelineController(roomProxy: roomProxy,
+                                                                                            initialFocussedEventID: nil,
+                                                                                            timelineItemFactory: timelineItemFactory,
+                                                                                            mediaProvider: userSession.mediaProvider)
+        pollsTimelineController = timelineController
+        let coordinator = RoomPollsHistoryScreenCoordinator(parameters: .init(pollInteractionHandler: PollInteractionHandler(analyticsService: parameters.analyticsService,
+                                                                                                                             timelineController: timelineController),
+                                                                              timelineController: timelineController,
+                                                                              userIndicatorController: parameters.userIndicatorController))
+        coordinator.start()
+        coordinator.actions.sink { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .editPoll(let pollStartID, let poll):
+                actionsSubject.send(.editPoll(pollStartID: pollStartID, poll: poll, timelineController: timelineController))
+            }
+        }
+        .store(in: &cancellables)
+        pollsCoordinator = coordinator
+        let view = coordinator.embeddedView()
+        Task { @MainActor in
+            embeddedPages.store(3, view: view)
+        }
+    }
+}
+
+final class SetkaRoomInfoEmbeddedPages: ObservableObject {
+    static let placeholder = SetkaRoomInfoEmbeddedPages()
+    @Published private(set) var views: [Int: AnyView] = [:]
+    @Published private(set) var loadingPage: Int?
+    @Published private(set) var failedPages = Set<Int>()
+    var loadPage: ((Int) -> Void)?
+    var canLoad: Bool {
+        loadPage != nil
+    }
+
+    func request(_ page: Int) {
+        guard views[page] == nil, loadingPage != page, !failedPages.contains(page) else { return }
+        guard let loadPage else { return }
+        loadingPage = page
+        loadPage(page)
+    }
+
+    func store(_ page: Int, view: AnyView) {
+        views[page] = view
+        loadingPage = nil
+        failedPages.remove(page)
+    }
+
+    func fail(_ page: Int) {
+        loadingPage = nil
+        failedPages.insert(page)
+    }
+
+    func retry(_ page: Int) {
+        failedPages.remove(page)
+        request(page)
     }
 }

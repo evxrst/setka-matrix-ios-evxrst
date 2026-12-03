@@ -192,9 +192,15 @@ class TimelineTableViewController: UIViewController {
     /// Whether or not the view has been shown on screen yet.
     private var hasAppearedOnce = false
     
+    /// Room info shows the newest pinned item first, without the chat timeline's flip.
+    private let newestAtTop: Bool
+
     /// Value that determines if the table view is flipped or not according to the VoiceOver status.
     private var scaleY: CGFloat {
-        UIAccessibility.isVoiceOverRunning ? 1 : -1
+        if newestAtTop {
+            return 1
+        }
+        return UIAccessibility.isVoiceOverRunning ? 1 : -1
     }
     
     init(coordinator: TimelineViewRepresentable.Coordinator,
@@ -204,8 +210,10 @@ class TimelineTableViewController: UIViewController {
          floatingDate: Binding<Date?>,
          scrollToBottomPublisher: PassthroughSubject<Void, Never>,
          scrollToFirstItemForDatePublisher: PassthroughSubject<Void, Never>,
-         scrollToReadMarkerPublisher: PassthroughSubject<TimelineItemIdentifier.UniqueID, Never>) {
+         scrollToReadMarkerPublisher: PassthroughSubject<TimelineItemIdentifier.UniqueID, Never>,
+         newestAtTop: Bool = false) {
         self.coordinator = coordinator
+        self.newestAtTop = newestAtTop
         _isScrolledToBottom = isScrolledToBottom
         _isReadMarkerVisible = isReadMarkerVisible
         _hasNewMessagesAtBottom = hasNewMessagesAtBottom

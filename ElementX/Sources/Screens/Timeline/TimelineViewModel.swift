@@ -166,7 +166,10 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         }
         
         state.timelineState.paginationState = timelineController.paginationState
-        if let cached = RoomTimelineSnapshotCache.snapshot(for: roomProxy.id), !cached.isEmpty {
+        // Only the open chat timeline owns this cache. Media, files and pins share the room id
+        // and would otherwise reload the whole chat, then overwrite the snapshot on every update.
+        if timelineController.timelineKind == .live,
+           let cached = RoomTimelineSnapshotCache.snapshot(for: roomProxy.id), !cached.isEmpty {
             state.timelineState.itemsDictionary = cached
             state.timelineState.itemsRevision &+= 1
         }
@@ -833,6 +836,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     }
     
     private func handleMediaTapped(with itemID: TimelineItemIdentifier) async {
+        if await presentCompactPlayerIfAudio(itemID) {
+            return
+        }
         state.showLoading = true
         let action = await timelineInteractionHandler.processItemTap(itemID)
         
@@ -850,6 +856,27 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             break
         }
         state.showLoading = false
+    }
+
+    /// Music started outside a chat bubble (media, files, pins) uses the compact player.
+    private func presentCompactPlayerIfAudio(_ itemID: TimelineItemIdentifier) async -> Bool {
+        guard let timelineItem = timelineController.timelineItems.firstUsingStableID(itemID) else { return false }
+        let isTimelineAudio = timelineItem is AudioRoomTimelineItem || timelineItem is VoiceMessageRoomTimelineItem
+        let isAudioFile = (timelineItem as? FileRoomTimelineItem).map { file in
+            SetkaTimelineHelper.isAudioFile(filename: file.content.filename,
+                                            mimeType: file.content.contentType?.preferredMIMEType ?? file.content.source?.mimeType)
+        } ?? false
+        guard isTimelineAudio || isAudioFile else { return false }
+
+        await timelineInteractionHandler.playAudioFromStart(for: itemID)
+        guard let playerState = timelineInteractionHandler.audioPlayerState(for: itemID),
+              playerState.playbackState != .error else {
+            return isTimelineAudio
+        }
+        CompactMediaPlayerPlaybackBridge.shared.playbackStarted(inRoom: roomProxy.id)
+        CompactMediaPlayerPlaybackBridge.shared.present(playerState: playerState,
+                                                        playlist: state.compactMediaPlaylist)
+        return true
     }
     
     private func handleItemSendInfoTapped(itemID: TimelineItemIdentifier) {
@@ -1206,13 +1233,18 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         state.timelineState.itemsDictionary = timelineItemsDictionary
         state.timelineState.itemsRevision &+= 1
         state.timelineState.recomputeReadMarkerUniqueID()
-        RoomTimelineSnapshotCache.store(timelineItemsDictionary, for: state.roomID)
+        storeLiveTimelineSnapshot(timelineItemsDictionary)
 
         Task { [weak self] in
             await self?.timelineInteractionHandler.preloadPendingRoomMedia()
         }
     }
     
+    private func storeLiveTimelineSnapshot(_ items: OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>) {
+        guard timelineController.timelineKind == .live else { return }
+        RoomTimelineSnapshotCache.store(items, for: state.roomID)
+    }
+
     private func updateViewState(item: RoomTimelineItemProtocol, groupStyle: TimelineGroupStyle) -> RoomTimelineItemViewState {
         if let timelineItemViewState = state.timelineState.itemsDictionary[item.id.uniqueID] {
             timelineItemViewState.groupStyle = groupStyle

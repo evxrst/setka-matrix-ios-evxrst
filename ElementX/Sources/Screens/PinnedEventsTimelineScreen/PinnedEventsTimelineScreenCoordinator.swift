@@ -112,4 +112,10 @@ final class PinnedEventsTimelineScreenCoordinator: CoordinatorProtocol {
     func toPresentable() -> AnyView {
         AnyView(PinnedEventsTimelineScreen(context: viewModel.context, timelineContext: timelineViewModel.context))
     }
+
+    func embeddedView() -> AnyView {
+        AnyView(PinnedEventsTimelineScreen(context: viewModel.context,
+                                           timelineContext: timelineViewModel.context,
+                                           embedsInRoomDetails: true))
+    }
 }

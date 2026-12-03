@@ -670,7 +670,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let completionSuggestionService = CompletionSuggestionService(roomProxy: roomProxy,
                                                                       roomListPublisher: userSession.clientProxy.staticRoomSummaryProvider.roomListPublisher.eraseToAnyPublisher(),
                                                                       botCommandsPublisher: SetkaBotCommandService.shared(roomProxy: roomProxy,
-                                                                                                                           api: SetkaAPIService(clientProxy: userSession.clientProxy)).commandsPublisher)
+                                                                                                                          api: SetkaAPIService(clientProxy: userSession.clientProxy)).commandsPublisher)
         let composerDraftService = ComposerDraftService(roomProxy: roomProxy,
                                                         timelineItemfactory: timelineItemFactory,
                                                         threadRootEventID: nil)
@@ -794,7 +794,7 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
         let completionSuggestionService = CompletionSuggestionService(roomProxy: roomProxy,
                                                                       roomListPublisher: userSession.clientProxy.staticRoomSummaryProvider.roomListPublisher.eraseToAnyPublisher(),
                                                                       botCommandsPublisher: SetkaBotCommandService.shared(roomProxy: roomProxy,
-                                                                                                                           api: SetkaAPIService(clientProxy: userSession.clientProxy)).commandsPublisher)
+                                                                                                                          api: SetkaAPIService(clientProxy: userSession.clientProxy)).commandsPublisher)
         let composerDraftService = ComposerDraftService(roomProxy: roomProxy,
                                                         timelineItemfactory: timelineItemFactory,
                                                         threadRootEventID: threadRootEventID)
@@ -953,7 +953,12 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                                                             userIndicatorController: flowParameters.userIndicatorController,
                                                             notificationSettings: userSession.clientProxy.notificationSettings,
                                                             attributedStringBuilder: AttributedStringBuilder(mentionBuilder: PlainMentionBuilder()),
-                                                            appSettings: flowParameters.appSettings)
+                                                            appSettings: flowParameters.appSettings,
+                                                            timelineServices: .init(mediaPlayerProvider: flowParameters.mediaPlayerProvider,
+                                                                                    appMediator: flowParameters.appMediator,
+                                                                                    emojiProvider: flowParameters.emojiProvider,
+                                                                                    linkMetadataProvider: flowParameters.linkMetadataProvider,
+                                                                                    timelineControllerFactory: flowParameters.timelineControllerFactory))
         let coordinator = RoomDetailsScreenCoordinator(parameters: params)
         coordinator.actions.sink { [weak self] action in
             guard let self else { return }
@@ -991,6 +996,21 @@ class RoomFlowCoordinator: FlowCoordinatorProtocol {
                 stateMachine.tryEvent(.presentReportRoomScreen)
             case .transferOwnership:
                 stateMachine.tryEvent(.presentTransferOwnershipScreen)
+            case .focusEvent(let eventID, let threadRootEventID, let pin):
+                if let threadRootEventID {
+                    stateMachine.tryEvent(.presentRoom(presentationAction: .thread(rootEventID: threadRootEventID,
+                                                                                   focusEvent: .init(eventID: eventID, shouldSetPin: pin))))
+                } else {
+                    stateMachine.tryEvent(.presentRoom(presentationAction: .eventFocus(.init(eventID: eventID, shouldSetPin: pin))),
+                                          userInfo: EventUserInfo(animated: false))
+                }
+            case .forwardMessage(let forwardingItem):
+                stateMachine.tryEvent(.presentMessageForwarding(forwardingItem: forwardingItem))
+            case .editPoll(let pollStartID, let poll, let timelineController):
+                stateMachine.tryEvent(.presentPollForm(mode: .edit(eventID: pollStartID, poll: poll)),
+                                      userInfo: EventUserInfo(animated: true, timelineController: timelineController))
+            case .displayUser(let userID):
+                stateMachine.tryEvent(.startMembersFlow(entryPoint: .roomMember(userID: userID)))
             }
         }
         .store(in: &cancellables)

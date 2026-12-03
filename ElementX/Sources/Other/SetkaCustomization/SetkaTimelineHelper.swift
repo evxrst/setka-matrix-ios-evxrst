@@ -7,8 +7,7 @@
 
 import Foundation
 
-struct SetkaTimelineHelper {
-    
+enum SetkaTimelineHelper {
     /// User-facing label for Setka video notes (circles) — notifications, feed, room list, etc.
     static var videoNoteDisplayName: String {
         UntranslatedL10n.commonVideoMessage
@@ -17,6 +16,17 @@ struct SetkaTimelineHelper {
     /// Detects if a video message is actually a Setka video note from its filename.
     static func isVideoNote(filename: String?) -> Bool {
         filename?.localizedCaseInsensitiveContains("video-note") == true
+    }
+
+    /// Music sent as `m.file` (mp3, m4a, …) should play in the compact player.
+    static func isAudioFile(filename: String?, mimeType: String?) -> Bool {
+        if let mimeType, mimeType.lowercased().hasPrefix("audio/") {
+            return true
+        }
+        guard let filename else { return false }
+        let lowercased = filename.lowercased()
+        let extensions = [".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".aiff", ".aif", ".caf", ".wma"]
+        return extensions.contains { lowercased.hasSuffix($0) }
     }
 
     /// Files sent as `m.file` that are actually videos (cover + player, not a document tile).
@@ -60,7 +70,7 @@ struct SetkaTimelineHelper {
         }
         let json = debugInfo.latestEditJSON ?? debugInfo.originalJSON ?? ""
         return json.localizedCaseInsensitiveContains("io.setka.video_note") ||
-               json.localizedCaseInsensitiveContains("io.element.video_note")
+            json.localizedCaseInsensitiveContains("io.element.video_note")
     }
     
     /// Recovers custom emoji formatted body from raw event JSON.

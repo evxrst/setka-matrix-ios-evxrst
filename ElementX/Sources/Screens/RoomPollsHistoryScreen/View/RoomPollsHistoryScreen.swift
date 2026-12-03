@@ -11,6 +11,7 @@ import SwiftUI
 
 struct RoomPollsHistoryScreen: View {
     @ObservedObject var context: RoomPollsHistoryScreenViewModel.Context
+    var embedsInRoomDetails = false
     
     var body: some View {
         ScrollView {
@@ -34,10 +35,24 @@ struct RoomPollsHistoryScreen: View {
         .alert(item: $context.alertInfo)
         .scrollContentBackground(.hidden)
         .background(.compound.bgSubtleSecondaryLevel0)
-        .navigationTitle(context.viewState.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(PollsNavigationTitle(enabled: !embedsInRoomDetails, title: context.viewState.title))
     }
     
+    private struct PollsNavigationTitle: ViewModifier {
+        let enabled: Bool
+        let title: String
+
+        func body(content: Content) -> some View {
+            if enabled {
+                content
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+            } else {
+                content
+            }
+        }
+    }
+
     // MARK: - Private
     
     private var modePicker: some View {

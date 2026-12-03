@@ -406,6 +406,15 @@ extension TimelineViewState {
                                                     type: .voiceMessage,
                                                     duration: item.content.duration,
                                                     timelineItemID: item.id)))
+            case .file(let item) where SetkaTimelineHelper.isAudioFile(filename: item.content.filename,
+                                                                       mimeType: item.content.contentType?.preferredMIMEType ?? item.content.source?.mimeType):
+                let eventID = item.id.eventID ?? item.id.uniqueID.value
+                items.append((item.timestamp, .init(id: eventID,
+                                                    title: item.content.filename,
+                                                    senderName: item.sender.displayName ?? item.sender.id,
+                                                    type: .audio,
+                                                    duration: 0,
+                                                    timelineItemID: item.id)))
             case .video(let item) where SetkaTimelineHelper.isVideoNote(filename: item.content.filename):
                 let eventID = item.id.eventID ?? item.id.uniqueID.value
                 items.append((item.timestamp, .init(id: eventID,

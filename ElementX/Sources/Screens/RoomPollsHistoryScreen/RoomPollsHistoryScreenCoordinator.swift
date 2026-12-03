@@ -48,4 +48,8 @@ final class RoomPollsHistoryScreenCoordinator: CoordinatorProtocol {
     func toPresentable() -> AnyView {
         AnyView(RoomPollsHistoryScreen(context: viewModel.context))
     }
+
+    func embeddedView() -> AnyView {
+        AnyView(RoomPollsHistoryScreen(context: viewModel.context, embedsInRoomDetails: true))
+    }
 }

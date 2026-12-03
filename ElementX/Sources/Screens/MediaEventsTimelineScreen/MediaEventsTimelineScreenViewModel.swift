@@ -55,8 +55,9 @@ class MediaEventsTimelineScreenViewModel: MediaEventsTimelineScreenViewModelType
         
         super.init(initialViewState: .init(activeTimelineContext: activeTimelineContext, bindings: .init(screenMode: initialScreenMode)), mediaProvider: mediaProvider)
         
+        let sharesTimeline = (mediaTimelineViewModel as AnyObject) === (filesTimelineViewModel as AnyObject)
         mediaTimelineViewModel.context.$viewState.sink { [weak self] timelineViewState in
-            guard let self, state.bindings.screenMode == .media else {
+            guard let self, sharesTimeline || state.bindings.screenMode == .media else {
                 return
             }
             
@@ -80,30 +81,32 @@ class MediaEventsTimelineScreenViewModel: MediaEventsTimelineScreenViewModelType
         }
         .store(in: &cancellables)
         
-        filesTimelineViewModel.context.$viewState.sink { [weak self] timelineViewState in
-            guard let self, state.bindings.screenMode == .files else {
-                return
+        if !sharesTimeline {
+            filesTimelineViewModel.context.$viewState.sink { [weak self] timelineViewState in
+                guard let self, state.bindings.screenMode == .files else {
+                    return
+                }
+                
+                updateWithTimelineViewState(timelineViewState)
             }
+            .store(in: &cancellables)
             
-            updateWithTimelineViewState(timelineViewState)
-        }
-        .store(in: &cancellables)
-        
-        filesTimelineViewModel.actions.sink { [weak self] action in
-            guard let self else { return }
-            switch action {
-            case .displayMediaPreview(let mediaPreviewViewModel):
-                displayMediaPreview(mediaPreviewViewModel)
-            case .displayMediaDetails(item: let item):
-                displayMediaPreviewSheet(for: item)
-            case .displayEmojiPicker, .displayReportContent, .displayCameraPicker, .displayMediaPicker,
-                 .displayDocumentPicker, .displayLocationPicker, .displayLiveLocation, .displayNewPollForm, .displayEditPollForm, .displayMediaUploadPreviewScreen,
-                 .displaySenderDetails, .displayMessageForwarding, .displayLocation, .displayResolveSendFailure,
-                 .displayThread, .composer, .hasScrolled, .viewInRoomTimeline, .displayRoom, .displayStickerPicker:
-                break
+            filesTimelineViewModel.actions.sink { [weak self] action in
+                guard let self else { return }
+                switch action {
+                case .displayMediaPreview(let mediaPreviewViewModel):
+                    displayMediaPreview(mediaPreviewViewModel)
+                case .displayMediaDetails(item: let item):
+                    displayMediaPreviewSheet(for: item)
+                case .displayEmojiPicker, .displayReportContent, .displayCameraPicker, .displayMediaPicker,
+                     .displayDocumentPicker, .displayLocationPicker, .displayLiveLocation, .displayNewPollForm, .displayEditPollForm, .displayMediaUploadPreviewScreen,
+                     .displaySenderDetails, .displayMessageForwarding, .displayLocation, .displayResolveSendFailure,
+                     .displayThread, .composer, .hasScrolled, .viewInRoomTimeline, .displayRoom, .displayStickerPicker:
+                    break
+                }
             }
+            .store(in: &cancellables)
         }
-        .store(in: &cancellables)
         
         updateWithTimelineViewState(activeTimelineViewModel.context.viewState)
     }
@@ -196,7 +199,8 @@ class MediaEventsTimelineScreenViewModel: MediaEventsTimelineScreenViewModelType
         
         if !currentItems.isEmpty {
             MXLog.warning("Found ungrouped timeline items, appending them at end.")
-            let group = MediaEventsTimelineGroup(id: UUID().uuidString,
+            // Stable id: a fresh UUID here rebuilt the whole grid and retriggered pagination on every sync.
+            let group = MediaEventsTimelineGroup(id: "setka-media-remainder",
                                                  title: titleForDate(.now),
                                                  items: currentItems)
             newGroups.append(group)

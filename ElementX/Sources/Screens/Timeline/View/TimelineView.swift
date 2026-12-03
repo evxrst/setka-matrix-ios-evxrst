@@ -10,6 +10,18 @@ import SwiftUI
 import Translation
 import WysiwygComposer
 
+private struct TimelineNewestAtTopKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Room info lists the newest pinned item first. The chat timeline keeps its own order.
+    var timelineNewestAtTop: Bool {
+        get { self[TimelineNewestAtTopKey.self] }
+        set { self[TimelineNewestAtTopKey.self] = newValue }
+    }
+}
+
 struct TimelineView: View {
     @ObservedObject var timelineContext: TimelineViewModel.Context
     @Environment(\.openURL) private var openURL
@@ -108,6 +120,7 @@ struct TimelineView: View {
 /// A table view wrapper that displays the timeline of a room.
 struct TimelineViewRepresentable: UIViewControllerRepresentable {
     @EnvironmentObject private var viewModelContext: TimelineViewModel.Context
+    @Environment(\.timelineNewestAtTop) private var timelineNewestAtTop
     
     func makeUIViewController(context: Context) -> TimelineTableViewController {
         TimelineTableViewController(coordinator: context.coordinator,
@@ -117,7 +130,8 @@ struct TimelineViewRepresentable: UIViewControllerRepresentable {
                                     floatingDate: $viewModelContext.floatingDate,
                                     scrollToBottomPublisher: viewModelContext.viewState.timelineState.scrollToBottomPublisher,
                                     scrollToFirstItemForDatePublisher: viewModelContext.viewState.timelineState.scrollToFirstItemForDatePublisher,
-                                    scrollToReadMarkerPublisher: viewModelContext.viewState.timelineState.scrollToReadMarkerPublisher)
+                                    scrollToReadMarkerPublisher: viewModelContext.viewState.timelineState.scrollToReadMarkerPublisher,
+                                    newestAtTop: timelineNewestAtTop)
     }
     
     func updateUIViewController(_ uiViewController: TimelineTableViewController, context: Context) {

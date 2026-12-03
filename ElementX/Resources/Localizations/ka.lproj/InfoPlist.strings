@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "სურათის ან ვიდეოს გადასაღებად და შემდგომ გასაგზავნად Сетка Matrix კამერასთან წვდომა სჭირდება.";
+"NSFaceIDUsageDescription" = "Face ID გამოიყენება თქვენს აპლიკაციასთან წვდომისათვის.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "To share your live location, Сетка Matrix needs location access when the app is in the background.";
+"NSLocationWhenInUseUsageDescription" = "მიანიჭეთ Сетка Matrix-ს წვდომა ადგილმდებარეობასთან მისი გასაზიარებლად";
+"NSMicrophoneUsageDescription" = "ხმოვანი შეტყობინების გასაგზავნად Сетка Matrix-ს თქვენს მიკროფონთან წვდომა სჭირდება.";
+"NSPhotoLibraryUsageDescription" = "ეს გაძლევთ საშუალებას, შეინახოთ სურათები და ვიდეოები თქვენს ფოტო ბიბლიოთეკაში.";

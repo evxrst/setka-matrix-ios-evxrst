@@ -1,0 +1,11 @@
+settings:
+  APP_GROUP_IDENTIFIER: group.com.setkagroup.matrix.nightly
+  BASE_BUNDLE_IDENTIFIER: com.setkagroup.matrix.nightly
+
+targets:
+  ElementX:
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: NightlyAppIcon
+    sources:
+    - path: Resources

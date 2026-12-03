@@ -1,0 +1,17 @@
+---
+description: Setka localisation — Russian first for Untranslated strings
+alwaysApply: true
+---
+
+# Setka localisation (Untranslated)
+
+When adding or changing user-facing strings via `Untranslated.strings` / `UntranslatedL10n`:
+
+1. **Primary language is Russian** — write Russian copy first.
+2. Put the Russian text in **`en.lproj/Untranslated.strings`** (this fork’s default / fallback) **and** **`ru.lproj/Untranslated.strings`**.
+3. Put **English** in **`en-US.lproj/Untranslated.strings`** for English locale.
+4. Copy the same keys into **other `*.lproj/Untranslated.strings`** (use Russian until a proper translation exists, or English if that locale already uses English for Untranslated).
+5. English is only for **product/tech terms** kept as-is in Russian UI: `S/Key`, `Setka`, `Lite`, brand names, etc.
+6. **Never** ship new Setka UI with English-only `en.lproj` strings — that is what users see when preferred language resolution falls back.
+
+Do **not** edit `Localizable.strings` (Localazy). New English for shared Element strings still goes to `Untranslated.strings` per AGENTS.md, but for Setka UI the source wording is Russian.

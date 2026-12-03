@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Per catturare foto o video e inviarli come messaggio, Сетка Matrix deve accedere alla fotocamera.";
+"NSFaceIDUsageDescription" = "Face ID viene utilizzato per accedere alla tua app.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Per condividere la tua posizione in tempo reale, Сетка Matrix necessita dell'accesso alla posizione quando l'app è in background.";
+"NSLocationWhenInUseUsageDescription" = "Concedi l'accesso alla localizzazione in modo che Сетка Matrix possa condividere la tua posizione.";
+"NSMicrophoneUsageDescription" = "Per registrare e inviare messaggi audio, Сетка Matrix deve accedere al microfono.";
+"NSPhotoLibraryUsageDescription" = "Consente di salvare foto e video nella tua libreria.";

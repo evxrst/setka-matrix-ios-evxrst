@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Fotoğraf veya video çekmek ve bunları mesaj olarak göndermek için Сетка Matrix'in kameraya erişimi gerekir.";
+"NSFaceIDUsageDescription" = "Face ID, uygulamanıza erişmek için kullanılır.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "To share your live location, Сетка Matrix needs location access when the app is in the background.";
+"NSLocationWhenInUseUsageDescription" = "Сетка Matrix'in konumunuzu paylaşabilmesi için konum erişimi verin.";
+"NSMicrophoneUsageDescription" = "Sesli mesaj kaydetmek ve göndermek için Сетка Matrix'in mikrofona erişmesi gerekir.";
+"NSPhotoLibraryUsageDescription" = "Bu, görüntüleri ve videoları fotoğraf kitaplığınıza kaydetmenizi sağlar.";

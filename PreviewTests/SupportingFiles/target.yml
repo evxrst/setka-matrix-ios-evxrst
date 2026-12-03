@@ -1,0 +1,55 @@
+name: PreviewTests
+
+schemes:
+  PreviewTests:
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+    build:
+      targets:
+        PreviewTests: all
+    profile:
+      config: Release
+    run:
+      config: Debug
+      disableMainThreadChecker: false
+    test:
+      config: Debug
+      disableMainThreadChecker: false
+      gatherCoverageData: true
+      coverageTargets:
+        - ElementX
+      testPlans:
+        - path: PreviewTests.xctestplan
+          defaultPlan: true
+
+targets:
+  PreviewTests:
+    type: bundle.unit-test
+    platform: iOS
+    
+    dependencies:
+    - target: ElementX
+    - package: MatrixRustSDK
+    - package: SnapshotTesting
+
+    info:
+      path: ../SupportingFiles/Info.plist
+
+    settings:
+      base:
+        PRODUCT_NAME: PreviewTests
+        # The app product is named after APP_NAME, not the ElementX target.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/$(APP_NAME).app/$(APP_NAME)
+        OTHER_SWIFT_FLAGS: $(inherited) -module-alias ElementX=$(APP_NAME)
+        PRODUCT_BUNDLE_IDENTIFIER: ${BASE_BUNDLE_IDENTIFIER}.preview.tests
+      debug:
+      release:
+
+    sources:
+    - path: ../Sources
+      excludes:
+        - "**/__Snapshots__/**"
+    - path: ../SupportingFiles
+    - path: ../../UnitTests/Sources/TestUtilities/DeferredFulfillment.swift

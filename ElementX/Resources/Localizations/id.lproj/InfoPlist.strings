@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Untuk mengambil gambar atau video dan mengirimkannya sebagai pesan, Сетка Matrix memerlukan akses ke kamera.";
+"NSFaceIDUsageDescription" = "Face ID digunakan untuk mengakses aplikasi Anda.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "To share your live location, Сетка Matrix needs location access when the app is in the background.";
+"NSLocationWhenInUseUsageDescription" = "Berikan akses lokasi supaya Сетка Matrix dapat berbagi lokasi Anda.";
+"NSMicrophoneUsageDescription" = "Untuk merekam dan mengirim pesan dengan audio, Сетка Matrix perlu mengakses mikrofon.";
+"NSPhotoLibraryUsageDescription" = "Ini memungkinkan Anda menyimpan gambar dan video ke perpustakaan foto Anda.";

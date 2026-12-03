@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Pildistamiseks ja videote salvestamiseks sõnumite saatmise kontekstis vajab Сетка Matrix ligipääsu kaamerale.";
+"NSFaceIDUsageDescription" = "Ligipääsuks sinu rakendusele on kasutusel Face ID";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Reaalajas asukoha jagamiseks vajab Сетка Matrix õigust asukoha tuvastamiseks, kui rakendus töötab taustal.";
+"NSLocationWhenInUseUsageDescription" = "Oma asukoha jagamisel luba rakendusel Сетка Matrix tuvastada sinu asukohta.";
+"NSMicrophoneUsageDescription" = "Heli salvestamiseks sõnumite saatmise kontekstis vajab Сетка Matrix ligipääsu mikrofonile.";
+"NSPhotoLibraryUsageDescription" = "Võimaldab salvestada fotosid ja videoid nutiseadme meediapanka.";

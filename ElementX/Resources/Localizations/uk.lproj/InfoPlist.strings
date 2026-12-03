@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Щоб зробити фото або відео і відправити їх як повідомлення, Сетка Matrix потрібен доступ до камери.";
+"NSFaceIDUsageDescription" = "Face ID використовується для доступу до вашого застосунку.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Щоб ділитися місцезнаходженням в реальному часі, Сетка Matrix потребує доступу до даних геолокації, коли додаток працює у фоновому режимі.";
+"NSLocationWhenInUseUsageDescription" = "Надайте доступ до місцеперебування, щоб Сетка Matrix міг поділитися ним.";
+"NSMicrophoneUsageDescription" = "Щоб записувати та надсилати повідомлення зі звуком, Сетка Matrix потрібен доступ до мікрофона.";
+"NSPhotoLibraryUsageDescription" = "Дає змогу зберігати світлини та відео у вашій бібліотеці.";

@@ -48,11 +48,20 @@ struct SetkaPlusVoucherCard: View {
     let isBusy: Bool
     let footerText: String
     let onRedeem: () -> Void
+    var onBuyPromo: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(UntranslatedL10n.screenSetkaPlusVoucherTitle)
                 .font(.compound.bodyLGSemibold)
+
+            if let onBuyPromo {
+                Button(action: onBuyPromo) {
+                    Text(UntranslatedL10n.screenSetkaPlusVoucherBuy)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.compound(.primary))
+            }
 
             TextField(UntranslatedL10n.screenSetkaPlusVoucherPlaceholder, text: $voucherCode)
                 .textInputAutocapitalization(.never)

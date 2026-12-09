@@ -74,6 +74,16 @@ struct ImageRoomTimelineView: View {
             } placeholder: {
                 channelMediaPlaceholder(metrics: channelMetrics)
             }
+        } else if isChannelMainFeed {
+            LoadableImage(mediaSource: mediaSource,
+                          mediaType: .timelineItem(uniqueID: timelineItem.id.uniqueID),
+                          blurhash: timelineItem.content.blurhash,
+                          size: imageInfo.size,
+                          mediaProvider: context?.mediaProvider) {
+                channelMediaPlaceholder(metrics: channelMetrics)
+            }
+            .frame(width: channelMetrics.width, height: channelMetrics.height)
+            .clipped()
         } else if timelineItem.content.contentType == .gif {
             LoadableImage(mediaSource: timelineItem.content.imageInfo.source,
                           mediaType: .timelineItem(uniqueID: timelineItem.id.uniqueID),
@@ -95,7 +105,6 @@ struct ImageRoomTimelineView: View {
         }
     }
 
-    @ViewBuilder
     private func channelMediaPlaceholder(metrics: SetkaChannelMediaFrameMetrics) -> some View {
         RoundedRectangle(cornerRadius: hasMediaCaption ? 6 : 0, style: .continuous)
             .fill(Color.compound.bgSubtlePrimary)

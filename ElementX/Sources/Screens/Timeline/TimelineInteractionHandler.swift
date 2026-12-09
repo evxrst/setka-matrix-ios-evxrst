@@ -959,6 +959,14 @@ class TimelineInteractionHandler {
         actionsSubject.send(.displayEmojiPicker(itemID: itemID, selectedEmojis: selectedEmojis))
     }
     
+    func processGalleryTap(_ itemID: TimelineItemIdentifier, index: Int) async -> TimelineControllerAction {
+        guard let gallery = timelineController.timelineItems.firstUsingStableID(itemID) as? GalleryRoomTimelineItem,
+              let preview = gallery.previewItem(at: index) else {
+            return .none
+        }
+        return .displayMediaPreview(item: preview, timelineViewModel: .active)
+    }
+
     func processItemTap(_ itemID: TimelineItemIdentifier) async -> TimelineControllerAction {
         guard let timelineItem = timelineController.timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol else {
             return .none

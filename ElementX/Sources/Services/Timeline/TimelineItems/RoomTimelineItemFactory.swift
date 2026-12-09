@@ -377,25 +377,33 @@ struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                                           _ messageContent: MessageContent,
                                           _ galleryMessageContent: GalleryMessageContent,
                                           _ isOutgoing: Bool) -> RoomTimelineItemProtocol {
-        TextRoomTimelineItem(id: eventItemProxy.id,
-                             timestamp: eventItemProxy.timestamp,
-                             isOutgoing: isOutgoing,
-                             isEditable: eventItemProxy.isEditable,
-                             canBeRepliedTo: eventItemProxy.canBeRepliedTo,
-                             shouldBoost: eventItemProxy.shouldBoost,
-                             sender: eventItemProxy.sender,
-                             content: .init(body: galleryMessageContent.body),
-                             properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
-                                               isThreaded: messageLikeContent.threadRoot != nil,
-                                               threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary),
-                                               isEdited: messageContent.isEdited,
-                                               reactions: buildAggregatedReactions(messageLikeContent.reactions),
-                                               deliveryStatus: eventItemProxy.deliveryStatus,
-                                               orderedReadReceipts: buildOrderedReadReceipts(eventItemProxy.readReceipts),
-                                               encryptionAuthenticity: buildEncryptionAuthenticity(eventItemProxy.shieldState),
-                                               encryptionForwarder: eventItemProxy.forwarder,
-                                               forwardedFrom: SetkaTimelineHelper.parseForwardedSource(debugInfo: eventItemProxy.debugInfo),
-                                               botInlineKeyboard: SetkaBotMarkup.parseInlineKeyboard(debugInfo: eventItemProxy.debugInfo)))
+        let htmlCaption = galleryMessageContent.formatted?.format == .html ? galleryMessageContent.formatted?.body : nil
+        let formattedCaption = htmlCaption != nil ? attributedStringBuilder.fromHTML(htmlCaption) : nil
+        let attachments = galleryMessageContent.itemtypes.enumerated().map { index, item in
+            buildGalleryAttachment(item, index: index)
+        }
+        return GalleryRoomTimelineItem(id: eventItemProxy.id,
+                                       timestamp: eventItemProxy.timestamp,
+                                       isOutgoing: isOutgoing,
+                                       isEditable: eventItemProxy.isEditable,
+                                       canBeRepliedTo: eventItemProxy.canBeRepliedTo,
+                                       shouldBoost: eventItemProxy.shouldBoost,
+                                       sender: eventItemProxy.sender,
+                                       content: .init(body: galleryMessageContent.body,
+                                                      caption: galleryCaption(galleryMessageContent.body, hasFormattedCaption: formattedCaption != nil),
+                                                      formattedCaption: formattedCaption,
+                                                      attachments: attachments),
+                                       properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
+                                                         isThreaded: messageLikeContent.threadRoot != nil,
+                                                         threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary),
+                                                         isEdited: messageContent.isEdited,
+                                                         reactions: buildAggregatedReactions(messageLikeContent.reactions),
+                                                         deliveryStatus: eventItemProxy.deliveryStatus,
+                                                         orderedReadReceipts: buildOrderedReadReceipts(eventItemProxy.readReceipts),
+                                                         encryptionAuthenticity: buildEncryptionAuthenticity(eventItemProxy.shieldState),
+                                                         encryptionForwarder: eventItemProxy.forwarder,
+                                                         forwardedFrom: SetkaTimelineHelper.parseForwardedSource(debugInfo: eventItemProxy.debugInfo),
+                                                         botInlineKeyboard: SetkaBotMarkup.parseInlineKeyboard(debugInfo: eventItemProxy.debugInfo)))
     }
     
     private func buildStickerTimelineItem(_ eventItemProxy: EventTimelineItemProxy,
@@ -583,6 +591,33 @@ struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
     
     // MARK: - Message events content
     
+    private func buildGalleryAttachment(_ item: GalleryItemType, index _: Int) -> SetkaGalleryAttachment {
+        switch item {
+        case .image(let content):
+            return .image(buildImageTimelineItemContent(content))
+        case .video(let content):
+            return .video(buildVideoTimelineItemContent(content))
+        case .audio(let content):
+            return .file(filename: content.filename)
+        case .file(let content):
+            return .file(filename: content.filename)
+        case .other(_, let body):
+            return .file(filename: body)
+        }
+    }
+
+    /// The SDK puts either a real caption or a generated filename summary in `body`.
+    private func galleryCaption(_ body: String, hasFormattedCaption: Bool) -> String? {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if hasFormattedCaption { return trimmed }
+        let generated = #"^.+\.(jpg|jpeg|png|gif|webp|heic|heif|mp4|mov|m4v)( and \d+ others)?$"#
+        if trimmed.range(of: generated, options: [.regularExpression, .caseInsensitive]) != nil {
+            return nil
+        }
+        return trimmed
+    }
+
     private func buildTextTimelineItemContent(_ messageContent: TextMessageContent) -> TextRoomTimelineItemContent {
         let htmlBody = messageContent.formatted?.format == .html ? messageContent.formatted?.body : nil
         let formattedBody = (htmlBody != nil ? attributedStringBuilder.fromHTML(htmlBody) : attributedStringBuilder.fromPlain(messageContent.body))

@@ -43,25 +43,27 @@ struct SetkaChannelMediaFrameMetrics {
     let height: CGFloat
     let needsSideFill: Bool
 
+    /// Size the attachment from its aspect ratio, capped like a chat bubble.
+    /// A full-width frame made every photo the same wide block.
     static func resolve(imageInfo: ImageInfoProxy?) -> SetkaChannelMediaFrameMetrics {
-        let minHeight: CGFloat = 100
-        let maxHeight: CGFloat = 300
+        let maxWidth = max(160, UIScreen.main.bounds.width - 72)
+        let minHeight: CGFloat = 72
+        let maxHeight: CGFloat = 440
 
         guard let aspectRatio = imageInfo?.aspectRatio, aspectRatio > 0 else {
-            return SetkaChannelMediaFrameMetrics(width: minHeight, height: minHeight, needsSideFill: false)
+            return SetkaChannelMediaFrameMetrics(width: min(maxWidth, 220), height: 160, needsSideFill: false)
         }
 
-        let naturalHeight = imageInfo?.size?.height ?? maxHeight
-        let height = min(maxHeight, max(minHeight, naturalHeight))
-        let fitWidth = height * aspectRatio
-
-        // Portrait / tall media: use a wider viewport and fill the sides with a blurred upscale (Telegram-style).
-        if aspectRatio < 0.95 {
-            let viewportWidth = max(fitWidth, min(height, maxHeight))
-            return SetkaChannelMediaFrameMetrics(width: viewportWidth, height: height, needsSideFill: true)
+        var width = maxWidth
+        var height = width / aspectRatio
+        if height > maxHeight {
+            height = maxHeight
+            width = min(maxWidth, height * aspectRatio)
+        } else if height < minHeight {
+            height = minHeight
+            width = min(maxWidth, height * aspectRatio)
         }
-
-        return SetkaChannelMediaFrameMetrics(width: fitWidth, height: height, needsSideFill: false)
+        return SetkaChannelMediaFrameMetrics(width: width, height: height, needsSideFill: false)
     }
 }
 

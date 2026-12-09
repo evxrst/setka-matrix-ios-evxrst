@@ -45,14 +45,10 @@ struct RoomHeaderView: View {
                 .animation(.easeOut(duration: 0.2), value: badgeEmojiMxc)
                 .animation(.easeOut(duration: 0.2), value: roomSubtitle)
         } else {
-            // On iOS 18 and lower, the editor role causes an animation glitch with the back button whenever
-            // you push a screen whilst the large title is visible on the room screen.
+            // Same leading principal slot as iOS 26. Stretching the title to `.infinity`
+            // laid it out in the centre first and only then pinned it left, and a later
+            // toolbar update (status, subtitle, call button) left it stuck in the centre.
             content
-                // So take up as much space as possible, with a leading alignment for use in the default principal toolbar position
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transaction { transaction in
-                    transaction.disablesAnimations = true
-                }
                 .roomHeaderAction(action)
         }
     }
@@ -140,12 +136,10 @@ struct RoomHeaderView: View {
 }
 
 extension RoomHeaderView {
+    /// Leading title. `.automatic` centres the principal item; the room screens use an
+    /// inline title, so the old large-title back-button glitch does not apply.
     static var toolbarRole: ToolbarRole {
-        if #available(iOS 26.0, *) {
-            .editor
-        } else {
-            .automatic
-        }
+        .editor
     }
 }
 

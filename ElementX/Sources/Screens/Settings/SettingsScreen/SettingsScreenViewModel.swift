@@ -29,7 +29,7 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
                                            userID: userSession.clientProxy.userID,
                                            showLinkNewDeviceButton: appSettings.linkNewDeviceEnabled,
                                            showAccountDeactivation: userSession.clientProxy.canDeactivateAccount,
-                                           showDeveloperOptions: appSettings.developerOptionsEnabled,
+                                           showDeveloperOptions: appSettings.developerOptionsEnabled && SetkaAppServices.shared.isPlusActive,
                                            showLabs: SetkaAppServices.shared.isPlusActive,
                                            showAnalyticsSettings: appSettings.canPromptForAnalytics,
                                            isBugReportServiceEnabled: isBugReportServiceEnabled,
@@ -43,7 +43,8 @@ class SettingsScreenViewModel: SettingsScreenViewModelType, SettingsScreenViewMo
             .weakAssign(to: \.state.bindings.setkaMicroPacketModeEnabled, on: self)
             .store(in: &cancellables)
         
-        appSettings.$developerOptionsEnabled
+        Publishers.CombineLatest(appSettings.$developerOptionsEnabled, SetkaAppServices.shared.$isPlusActive)
+            .map { enabled, isPlusActive in enabled && isPlusActive }
             .weakAssign(to: \.state.showDeveloperOptions, on: self)
             .store(in: &cancellables)
         

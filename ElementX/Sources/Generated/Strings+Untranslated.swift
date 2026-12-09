@@ -104,14 +104,30 @@ internal enum UntranslatedL10n {
   internal static var screenHomeFeedTabRecommended: String { return UntranslatedL10n.tr("Untranslated", "screen_home_feed_tab_recommended") }
   /// Подписки
   internal static var screenHomeFeedTabSubscriptions: String { return UntranslatedL10n.tr("Untranslated", "screen_home_feed_tab_subscriptions") }
+  /// В этой папке пока нет чатов
+  internal static var screenHomeFolderEmpty: String { return UntranslatedL10n.tr("Untranslated", "screen_home_folder_empty") }
   /// Публичных каналов пока нет. Создайте канал или попросите опубликовать его в каталоге комнат.
   internal static var screenHomePublicChannelsEmpty: String { return UntranslatedL10n.tr("Untranslated", "screen_home_public_channels_empty") }
   /// %1$d подписчиков
   internal static func screenHomePublicChannelsMembers(_ p1: Int) -> String {
     return UntranslatedL10n.tr("Untranslated", "screen_home_public_channels_members", p1)
   }
+  /// Приложения
+  internal static var screenHomeSearchApps: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_apps") }
+  /// Каналы
+  internal static var screenHomeSearchChannels: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_channels") }
+  /// Чаты
+  internal static var screenHomeSearchChats: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_chats") }
   /// Сообщения
   internal static var screenHomeSearchMessages: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_messages") }
+  /// новое
+  internal static var screenHomeSearchNew: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_new") }
+  /// Ничего не найдено
+  internal static var screenHomeSearchNothing: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_nothing") }
+  /// Посты
+  internal static var screenHomeSearchPosts: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_posts") }
+  /// Недавние
+  internal static var screenHomeSearchRecent: String { return UntranslatedL10n.tr("Untranslated", "screen_home_search_recent") }
   /// Медленный интернет — включить Сетка Lite?
   internal static var screenHomeSetkaLiteSuggestion: String { return UntranslatedL10n.tr("Untranslated", "screen_home_setka_lite_suggestion") }
   /// Не сейчас
@@ -478,6 +494,8 @@ internal enum UntranslatedL10n {
   internal static var screenSetkaPlusPlanNotFound: String { return UntranslatedL10n.tr("Untranslated", "screen_setka_plus_plan_not_found") }
   /// Вы уже активировали этот промокод
   internal static var screenSetkaPlusVoucherAlreadyRedeemed: String { return UntranslatedL10n.tr("Untranslated", "screen_setka_plus_voucher_already_redeemed") }
+  /// Купить промокод
+  internal static var screenSetkaPlusVoucherBuy: String { return UntranslatedL10n.tr("Untranslated", "screen_setka_plus_voucher_buy") }
   /// Срок действия промокода истёк
   internal static var screenSetkaPlusVoucherExpired: String { return UntranslatedL10n.tr("Untranslated", "screen_setka_plus_voucher_expired") }
   /// Промокод недействителен

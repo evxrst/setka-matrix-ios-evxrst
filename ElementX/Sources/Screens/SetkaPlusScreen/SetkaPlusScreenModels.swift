@@ -16,6 +16,16 @@ enum SetkaPlusScreenViewModelAction {
     case dismiss
 }
 
+extension Notification.Name {
+    /// Opens a direct chat with the Setka Plus promo-code bot.
+    static let setkaOpenPlusShop = Notification.Name("setkaOpenPlusShop")
+}
+
+enum SetkaPlusShopBot {
+    /// BotCreator localpart `setkaplus` → `@setkaplus_bot`.
+    static let userID = "@setkaplus_bot:matrix.setka-matrix.ru"
+}
+
 enum SetkaPlusScreenViewAction {
     case refresh
     case buyPlan(planID: String)

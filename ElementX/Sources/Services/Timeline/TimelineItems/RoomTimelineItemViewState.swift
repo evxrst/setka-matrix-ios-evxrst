@@ -54,6 +54,7 @@ enum RoomTimelineItemType: Equatable {
     case text(TextRoomTimelineItem)
     case separator(SeparatorRoomTimelineItem)
     case image(ImageRoomTimelineItem)
+    case gallery(GalleryRoomTimelineItem)
     case video(VideoRoomTimelineItem)
     case audio(AudioRoomTimelineItem)
     case file(FileRoomTimelineItem)
@@ -81,6 +82,8 @@ enum RoomTimelineItemType: Equatable {
             self = .text(item)
         case let item as ImageRoomTimelineItem:
             self = .image(item)
+        case let item as GalleryRoomTimelineItem:
+            self = .gallery(item)
         case let item as VideoRoomTimelineItem:
             self = .video(item)
         case let item as AudioRoomTimelineItem:
@@ -155,6 +158,7 @@ enum RoomTimelineItemType: Equatable {
         case .text(let item as RoomTimelineItemProtocol),
              .separator(let item as RoomTimelineItemProtocol),
              .image(let item as RoomTimelineItemProtocol),
+             .gallery(let item as RoomTimelineItemProtocol),
              .video(let item as RoomTimelineItemProtocol),
              .audio(let item as RoomTimelineItemProtocol),
              .file(let item as RoomTimelineItemProtocol),
@@ -190,6 +194,8 @@ enum RoomTimelineItemType: Equatable {
         case .text(let item):
             return item.timestamp
         case .image(let item):
+            return item.timestamp
+        case .gallery(let item):
             return item.timestamp
         case .video(let item):
             return item.timestamp
@@ -236,6 +242,8 @@ enum RoomTimelineItemType: Equatable {
             return item.isOutgoing
         case .image(let item):
             return item.isOutgoing
+        case .gallery(let item):
+            return item.isOutgoing
         case .video(let item):
             return item.isOutgoing
         case .audio(let item):
@@ -271,7 +279,7 @@ enum RoomTimelineItemType: Equatable {
 
     var isMessage: Bool {
         switch self {
-        case .text, .image, .video, .audio, .file, .emote, .notice, .sticker, .voice, .poll, .location, .liveLocation:
+        case .text, .image, .gallery, .video, .audio, .file, .emote, .notice, .sticker, .voice, .poll, .location, .liveLocation:
             true
         default:
             false

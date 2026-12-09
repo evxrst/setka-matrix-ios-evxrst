@@ -15,40 +15,196 @@ struct SetkaNativeCallView: View {
     let onDismiss: () -> Void
 
     @Environment(\.setkaCustomization) private var setkaCustomization
-    @State private var minimized = false
     @State private var pulse = false
+    @State private var expandedMounted = true
+    @State private var backdropMounted = true
+    @State private var pillMounted = false
+    @State private var step: SetkaCallMorphStep = .full
+    @State private var placement = SetkaCallPillPlacement()
+    @State private var dragTranslation = CGSize.zero
+    @State private var viewport = CGSize.zero
+    @State private var safeInsets = EdgeInsets()
+    @State private var avatarHome: CGRect = .zero
+    /// Frozen at the start of a morph so a safe-area change cannot drag the circle up or down mid-flight.
+    @State private var flightHome: CGRect = .zero
+    @State private var flightPill: CGPoint = .zero
+    @State private var morphTask: Task<Void, Never>?
+    @State private var morphGeneration = 0
+    /// 0 is the full call. 1 is the circle on the pill. Avatar, window and circle all read this same value.
+    @State private var suck: CGFloat = 0
+
+    private var layoutSize: CGSize {
+        viewport == .zero ? CGSize(width: 390, height: 844) : viewport
+    }
 
     var body: some View {
-        Group {
-            if minimized {
-                minimizedCall
+        // The root never takes touches. The full stage is removed once the pill
+        // has finished opening, so a collapsed call does not keep video or the pulse alive.
+        SetkaCallHitPassthrough()
+            .ignoresSafeArea()
+            .overlay {
+                if expandedMounted {
+                    morphLayer
+                        .ignoresSafeArea()
+                }
+            }
+            .overlay(alignment: .top) {
+                if pillMounted {
+                    SetkaCallHitPassthrough()
+                        .frame(width: layoutSize.width, height: layoutSize.height)
+                        .overlay {
+                            callPill
+                                .modifier(SetkaFixedCenterFrame(width: placement.size(in: layoutSize, safe: resolvedSafeInsets).width,
+                                                                height: placement.size(in: layoutSize, safe: resolvedSafeInsets).height,
+                                                                center: pillCenter))
+                        }
+                        .ignoresSafeArea()
+                }
+            }
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { updateViewport(geo.size, insets: geo.safeAreaInsets) }
+                        .onChange(of: geo.size) { _, newValue in updateViewport(newValue, insets: geo.safeAreaInsets) }
+                        .onChange(of: geo.safeAreaInsets) { _, newValue in updateViewport(geo.size, insets: newValue) }
+                }
+                .ignoresSafeArea()
+            }
+            .onAppear {
+                if session.isMinimized {
+                    step = .chrome
+                    suck = 1
+                    expandedMounted = false
+                    backdropMounted = false
+                    pillMounted = true
+                }
+                updateProximity()
+                session.start()
+            }
+            .onDisappear {
+                morphTask?.cancel()
+                UIDevice.current.isProximityMonitoringEnabled = false
+            }
+            .onChange(of: session.speakerOn) { _, _ in updateProximity() }
+            .onChange(of: session.cameraOn) { _, _ in updateProximity() }
+            .onChange(of: session.isMinimized) { _, minimized in
+                updateProximity()
+                if minimized {
+                    beginMinimize()
+                }
+            }
+            .onChange(of: session.status) { _, status in
+                if status == .ended { onDismiss() }
+            }
+    }
+
+    private func updateViewport(_ size: CGSize, insets: EdgeInsets) {
+        if viewport != size { viewport = size }
+        if safeInsets != insets { safeInsets = insets }
+    }
+
+    private var morphLayer: some View {
+        ZStack(alignment: .topLeading) {
+            pillShell
+            if backdropMounted {
+                collapsingBackdrop
+            }
+            flyingAvatar
+            if step >= .wide {
+                morphChrome
+            }
+            if backdropMounted {
+                backButton
+                    .padding(.top, callTopInset + 16)
+                    .padding(.leading, safeInsets.leading + 12)
+                    .opacity(step == .full ? 1 : 0)
+                    .allowsHitTesting(step == .full)
+            }
+        }
+        .frame(width: layoutSize.width, height: layoutSize.height, alignment: .topLeading)
+        .coordinateSpace(name: "callMorphSpace")
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onPreferenceChange(SetkaCallAvatarHomeKey.self) { frame in
+            guard step == .full, frame.width > 1, frame != avatarHome else { return }
+            avatarHome = frame
+        }
+    }
+
+    private var collapsingBackdrop: some View {
+        let home = flightCenter
+        let pill = flightTarget
+        return expandedCall
+            .frame(width: layoutSize.width, height: layoutSize.height, alignment: .topLeading)
+            .modifier(SetkaSuckTransform(progress: flightProgress,
+                                         home: home,
+                                         pill: pill,
+                                         endScale: flightEndScale))
+            .mask {
+                Circle()
+                    .modifier(flightDisc)
+            }
+            .allowsHitTesting(step == .full)
+    }
+
+    private var pillShell: some View {
+        Capsule(style: .continuous)
+            .fill(Color.black)
+            .overlay {
+                Capsule(style: .continuous)
+                    .fill(callAccent.opacity(holeTint))
+            }
+            .modifier(flightDisc)
+            .opacity(step == .full && suck == 0 ? 0 : 1)
+            .allowsHitTesting(false)
+    }
+
+    private var flyingAvatar: some View {
+        let origin = activeFlightHome
+        let parked = avatarParkedPoint
+        return RoomAvatarImage(avatar: roomAvatar, avatarSize: .custom(128), mediaProvider: mediaProvider)
+            .frame(width: 128, height: 128)
+            .clipShape(Circle())
+            .overlay {
+                Circle().stroke(.white.opacity(0.28), lineWidth: 3)
+            }
+            .modifier(SetkaAvatarFlight(progress: flightProgress,
+                                        home: flightCenter,
+                                        homeSide: origin.width,
+                                        pill: flightTarget,
+                                        endSide: avatarEndSide,
+                                        parkedX: parked.x,
+                                        parkedY: parked.y,
+                                        parkedSide: avatarParkedSide))
+            .opacity(showsFlyingAvatar ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var morphChrome: some View {
+        let vertical = placement.edge.isVertical
+        let size = shellSize
+        let center = flightTarget
+        return Group {
+            if vertical {
+                VStack(spacing: 8) {
+                    chromeDragArea
+                    pillHangup
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 8)
             } else {
-                expandedCall
+                HStack(spacing: 10) {
+                    chromeDragArea
+                    pillHangup
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
         }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-            updateProximity()
-            SetkaCallRuntime.setActive(true)
-            session.start()
-            withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
-        }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            UIDevice.current.isProximityMonitoringEnabled = false
-            SetkaCallRuntime.setActive(false)
-            if session.status != .ended {
-                session.leave()
-            }
-        }
-        .onChange(of: session.speakerOn) { _, _ in updateProximity() }
-        .onChange(of: session.cameraOn) { _, _ in updateProximity() }
-        .onChange(of: minimized) { _, _ in updateProximity() }
-        .onChange(of: session.status) { _, status in
-            if status == .ended { onDismiss() }
-        }
+        .offset(x: step == .chrome ? 0 : 18)
+        .modifier(SetkaFixedCenterFrame(width: size.width, height: size.height, center: center))
+        .opacity(step == .chrome ? 1 : 0)
+        .allowsHitTesting(step == .chrome)
     }
 
     private var expandedCall: some View {
@@ -70,41 +226,156 @@ struct SetkaNativeCallView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 10)
             }
+            .opacity(step > .full ? 0 : 1)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var minimizedCall: some View {
-        SetkaCallHitPassthrough()
-            .ignoresSafeArea()
-            .overlay(alignment: .top) {
+    private var chromeDragArea: some View {
+        Group {
+            if placement.edge.isVertical {
+                VStack(spacing: 6) {
+                    Color.clear.frame(width: 36, height: 36)
+                    pillStatus
+                }
+            } else {
                 HStack(spacing: 10) {
-                    RoomAvatarImage(avatar: roomAvatar, avatarSize: .custom(36), mediaProvider: mediaProvider)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        statusLine
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { minimized = false }
-                    Button {
-                        session.leave()
-                    } label: {
-                        Image(systemName: "phone.down.fill")
-                            .font(.footnote)
-                            .frame(width: 32, height: 32)
-                            .background(Color(red: 0.90, green: 0.28, blue: 0.30), in: Circle())
-                    }
-                    .accessibilityLabel("Завершить")
+                    Color.clear.frame(width: 36, height: 36)
+                    pillStatus
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .gesture(pillDrag)
+    }
+
+    private var callPill: some View {
+        let vertical = placement.edge.isVertical
+        let pill = placement.size(in: layoutSize, safe: resolvedSafeInsets)
+        return Group {
+            if vertical {
+                VStack(spacing: 8) {
+                    pillDragSurface
+                    pillHangup
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 8)
+            } else {
+                HStack(spacing: 10) {
+                    pillDragSurface
+                    pillHangup
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
             }
+        }
+        .frame(width: pill.width, height: pill.height, alignment: vertical ? .top : .center)
+        .background {
+            ZStack {
+                Capsule().fill(Color.black)
+                Capsule().fill(callAccent.opacity(0.3))
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    private var pillDragSurface: some View {
+        Group {
+            if placement.edge.isVertical {
+                VStack(spacing: 6) {
+                    pillAvatar
+                    pillStatus
+                }
+            } else {
+                HStack(spacing: 10) {
+                    pillAvatar
+                    pillStatus
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .gesture(pillDrag)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(session.title)
+        .accessibilityHint("Развернуть звонок")
+    }
+
+    private var pillAvatar: some View {
+        RoomAvatarImage(avatar: roomAvatar, avatarSize: .custom(36), mediaProvider: mediaProvider)
+    }
+
+    private var pillStatus: some View {
+        VStack(alignment: placement.edge.isVertical ? .center : .leading, spacing: 2) {
+            Text(session.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(placement.edge.isVertical ? 2 : 1)
+                .multilineTextAlignment(placement.edge.isVertical ? .center : .leading)
+            statusLine
+                .font(.caption2)
+                .lineLimit(1)
+        }
+    }
+
+    private var pillHangup: some View {
+        Button {
+            session.leave()
+        } label: {
+            Image(systemName: "phone.down.fill")
+                .font(.footnote)
+                .frame(width: 32, height: 32)
+                .background(Color(red: 0.90, green: 0.28, blue: 0.30), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Завершить")
+    }
+
+    private var pillDrag: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                guard step == .chrome else { return }
+                // A tap wobbles by a few points. Moving on that wobble is the pill sliding under the finger.
+                let distance = hypot(value.translation.width, value.translation.height)
+                guard distance >= 12 else { return }
+                dragTranslation = value.translation
+            }
+            .onEnded { value in
+                guard step == .chrome else { return }
+                let distance = hypot(value.translation.width, value.translation.height)
+                if distance < 12 {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { dragTranslation = .zero }
+                    beginExpand()
+                    return
+                }
+                let origin = restingPillCenter()
+                let proposed = CGPoint(x: origin.x + value.translation.width, y: origin.y + value.translation.height)
+                let snapped = SetkaCallPillPlacement.snapped(to: proposed, in: layoutSize, safe: resolvedSafeInsets)
+                let snappedCenter = snapped.center(in: layoutSize, safe: resolvedSafeInsets)
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    placement = snapped
+                    dragTranslation = CGSize(width: proposed.x - snappedCenter.x, height: proposed.y - snappedCenter.y)
+                }
+                Task { @MainActor in
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                        dragTranslation = .zero
+                    }
+                }
+            }
+    }
+
+    /// One center for the circle, the open pill, the avatar and the suck mask. It does not depend on size, so widening cannot slide it.
+    private var pillCenter: CGPoint {
+        let base = placement.center(in: layoutSize, safe: resolvedSafeInsets)
+        return CGPoint(x: base.x + dragTranslation.width, y: base.y + dragTranslation.height)
+    }
+
+    private func restingPillCenter() -> CGPoint {
+        placement.center(in: layoutSize, safe: resolvedSafeInsets)
     }
 
     @ViewBuilder
@@ -130,7 +401,7 @@ struct SetkaNativeCallView: View {
     }
 
     private var directStage: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack {
             if let share = session.tiles.first(where: { $0.screenTrack != nil }) {
                 videoStage(primary: share.screenTrack, fit: true, local: localVideo)
             } else if let remoteVideo = remoteTile?.videoTrack ?? localVideo {
@@ -138,23 +409,36 @@ struct SetkaNativeCallView: View {
             } else {
                 voiceStage
             }
-            backButton
-                .padding(12)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var voiceStage: some View {
         VStack(spacing: 0) {
             Spacer()
             ZStack {
-                if waitingForPeer {
+                if waitingForPeer, step == .full {
                     Circle()
                         .fill(.white.opacity(0.18))
                         .frame(width: 168, height: 168)
                         .scaleEffect(pulse ? 1.22 : 1)
+                        .animation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true), value: pulse)
+                        .onAppear { pulse = true }
                 }
-                RoomAvatarImage(avatar: roomAvatar, avatarSize: .custom(128), mediaProvider: mediaProvider)
-                    .overlay { Circle().stroke(.white.opacity(0.28), lineWidth: 3) }
+                ZStack {
+                    if avatarHome.width <= 1 {
+                        RoomAvatarImage(avatar: roomAvatar, avatarSize: .custom(128), mediaProvider: mediaProvider)
+                            .overlay { Circle().stroke(.white.opacity(0.28), lineWidth: 3) }
+                    }
+                    Color.clear
+                        .frame(width: 128, height: 128)
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.preference(key: SetkaCallAvatarHomeKey.self,
+                                                       value: geo.frame(in: .named("callMorphSpace")))
+                            }
+                        }
+                }
             }
             Text(session.title)
                 .font(.title.weight(.semibold))
@@ -206,7 +490,7 @@ struct SetkaNativeCallView: View {
     private var groupStage: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
-                backButton
+                Color.clear.frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.title.isEmpty ? "Звонок" : session.title)
                         .font(.headline)
@@ -221,8 +505,9 @@ struct SetkaNativeCallView: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
+            .padding(.top, callTopInset + 16)
+            .padding(.leading, safeInsets.leading + 8)
+            .padding(.trailing, 12)
             groupTiles
         }
     }
@@ -333,7 +618,7 @@ struct SetkaNativeCallView: View {
 
     private var backButton: some View {
         Button {
-            minimized = true
+            beginMinimize()
         } label: {
             Image(systemName: "chevron.left")
                 .font(.body.weight(.semibold))
@@ -341,11 +626,16 @@ struct SetkaNativeCallView: View {
                 .frame(width: 40, height: 40)
                 .background(Color.white.opacity(0.14), in: Circle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Назад")
     }
 
+    private var callAccent: Color {
+        setkaCustomization.accentColor ?? Color(red: 0.90, green: 0.22, blue: 0.21)
+    }
+
     private var callBackground: some View {
-        let accent = setkaCustomization.accentColor ?? Color(red: 0.90, green: 0.22, blue: 0.21)
+        let accent = callAccent
         return LinearGradient(colors: [accent.opacity(0.55),
                                        Color(red: 0.08, green: 0.06, blue: 0.10),
                                        Color(red: 0.04, green: 0.04, blue: 0.07)],
@@ -432,9 +722,335 @@ struct SetkaNativeCallView: View {
         return "\(count) участников"
     }
 
+    private var usesRoundAvatar: Bool {
+        guard session.isDirect else { return false }
+        if session.tiles.contains(where: { $0.screenTrack != nil }) { return false }
+        return remoteTile?.videoTrack == nil && localVideo == nil
+    }
+
+    private var showsFlyingAvatar: Bool {
+        if usesRoundAvatar {
+            return activeFlightHome.width > 1
+        }
+        return !backdropMounted && step >= .circle
+    }
+
+    private var resolvedAvatarHome: CGRect {
+        if avatarHome.width > 1 {
+            return avatarHome
+        }
+        let side: CGFloat = 128
+        return CGRect(x: (layoutSize.width - side) / 2, y: layoutSize.height * 0.34, width: side, height: side)
+    }
+
+    /// Where the circle starts: the on-screen avatar. Captured so it cannot move during the flight.
+    private var activeFlightHome: CGRect {
+        flightHome.width > 1 ? flightHome : resolvedAvatarHome
+    }
+
+    /// Where the circle ends: the pill center, captured with the home rect.
+    private var flightTarget: CGPoint {
+        flightHome.width > 1 ? flightPill : pillCenter
+    }
+
+    private var flightCenter: CGPoint {
+        CGPoint(x: activeFlightHome.midX, y: activeFlightHome.midY)
+    }
+
+    private var flightProgress: CGFloat {
+        min(max(suck, 0), 1)
+    }
+
+    /// Avatar-sized artwork shrinks until it fills the circle. The whole window uses this same scale.
+    private var flightEndScale: CGFloat {
+        let side = max(activeFlightHome.width, 1)
+        return holeDiameter / side
+    }
+
+    private var flightStartDiameter: CGFloat {
+        let center = flightCenter
+        let dx = max(center.x, layoutSize.width - center.x)
+        let dy = max(center.y, layoutSize.height - center.y)
+        return hypot(dx, dy) * 2 + 4
+    }
+
+    private var flightDisc: SetkaFlightDisc {
+        SetkaFlightDisc(progress: flightProgress,
+                        home: flightCenter,
+                        pill: flightTarget,
+                        startDiameter: flightStartDiameter,
+                        endDiameter: holeDiameter,
+                        width: shellSize.width,
+                        height: shellSize.height)
+    }
+
+    private var avatarEndSide: CGFloat {
+        min(max(holeDiameter - 6, 32), 50)
+    }
+
+    /// Parked slot inside the pill. Y stays on the pill center while the pill only widens.
+    private var avatarParkedPoint: CGPoint {
+        let center = flightTarget
+        guard step >= .wide else { return center }
+        let side = avatarParkedSide
+        let size = shellSize
+        if placement.edge.isVertical {
+            return CGPoint(x: center.x, y: center.y - size.height / 2 + 10 + side / 2)
+        }
+        return CGPoint(x: center.x - size.width / 2 + 12 + side / 2, y: center.y)
+    }
+
+    private var avatarParkedSide: CGFloat {
+        step >= .wide ? 36 : avatarEndSide
+    }
+
+    /// Same cross-axis as the resting pill, so opening the pill does not shift the circle up or down.
+    private var holeDiameter: CGFloat {
+        let pill = placement.size(in: layoutSize, safe: resolvedSafeInsets)
+        return placement.edge.isVertical ? pill.width : pill.height
+    }
+
+    /// Geometry on a full-bleed overlay often reports 0. The resting pill is then laid out in the safe area, and the morph — from the screen edge, so a tap jumps the pill up under the clock.
+    private var resolvedSafeInsets: EdgeInsets {
+        let window = Self.keyWindowInsets
+        let top = max(safeInsets.top, window.top)
+        let bottom = max(safeInsets.bottom, window.bottom)
+        let portrait = layoutSize.height > layoutSize.width
+        return EdgeInsets(top: top < 20 && portrait ? 47 : top,
+                          leading: max(safeInsets.leading, window.left),
+                          bottom: bottom < 20 && portrait ? max(bottom, 34) : bottom,
+                          trailing: max(safeInsets.trailing, window.right))
+    }
+
+    private var callTopInset: CGFloat {
+        resolvedSafeInsets.top
+    }
+
+    private static var keyWindowInsets: UIEdgeInsets {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
+        return window?.safeAreaInsets ?? .zero
+    }
+
+    /// Strong while the circle holds the sucked-in backdrop, then a quiet tint across the open pill.
+    private var holeTint: Double {
+        switch step {
+        case .full, .controlsAway:
+            0
+        case .circle, .avatarIn:
+            0.72
+        case .wide, .chrome:
+            0.3
+        }
+    }
+
+    private var shellSize: CGSize {
+        if step < .wide {
+            return CGSize(width: holeDiameter, height: holeDiameter)
+        }
+        return placement.size(in: layoutSize, safe: resolvedSafeInsets)
+    }
+
+    private func beginMinimize() {
+        guard step == .full, morphTask == nil else { return }
+        session.isMinimized = true
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        let home = resolvedAvatarHome
+        let resting = SetkaCallPillPlacement()
+        withTransaction(transaction) {
+            placement = resting
+            dragTranslation = .zero
+            suck = 0
+            flightHome = home
+            flightPill = resting.center(in: layoutSize, safe: resolvedSafeInsets)
+        }
+        launchMorph { generation in
+            await runMinimize(generation)
+        }
+    }
+
+    private func beginExpand() {
+        guard step == .chrome else { return }
+        morphTask?.cancel()
+        session.isMinimized = false
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            expandedMounted = true
+            backdropMounted = false
+            pillMounted = false
+            dragTranslation = .zero
+            suck = 1
+            flightHome = resolvedAvatarHome
+            flightPill = pillCenter
+        }
+        launchMorph { generation in
+            await runExpand(generation)
+        }
+    }
+
+    private func launchMorph(_ work: @escaping @MainActor (Int) async -> Void) {
+        morphTask?.cancel()
+        morphGeneration += 1
+        let generation = morphGeneration
+        morphTask = Task { @MainActor in
+            await work(generation)
+            guard generation == morphGeneration else { return }
+            morphTask = nil
+        }
+    }
+
+    private func morphContinues(_ generation: Int, milliseconds: Int) async -> Bool {
+        try? await Task.sleep(for: .milliseconds(milliseconds))
+        return generation == morphGeneration && !Task.isCancelled
+    }
+
+    private func runMinimize(_ generation: Int) async {
+        withAnimation(.easeInOut(duration: 0.3)) { step = .controlsAway }
+        guard await morphContinues(generation, milliseconds: 300) else { return }
+        // Monotonic ease. A spring overshoots, and that bounce is the circle sliding up and down.
+        withAnimation(.easeInOut(duration: 0.45)) {
+            suck = 1
+            step = .circle
+        }
+        guard await morphContinues(generation, milliseconds: 480) else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { backdropMounted = false }
+        withAnimation(.spring(response: 0.44, dampingFraction: 0.9)) { step = .avatarIn }
+        guard await morphContinues(generation, milliseconds: 460) else { return }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { step = .wide }
+        guard await morphContinues(generation, milliseconds: 380) else { return }
+        withAnimation(.easeOut(duration: 0.24)) { step = .chrome }
+        guard await morphContinues(generation, milliseconds: 260) else { return }
+        guard generation == morphGeneration else { return }
+        var handoff = Transaction()
+        handoff.disablesAnimations = true
+        withTransaction(handoff) {
+            pillMounted = true
+            expandedMounted = false
+            backdropMounted = false
+        }
+    }
+
+    private func runExpand(_ generation: Int) async {
+        guard await morphContinues(generation, milliseconds: 16) else { return }
+        withAnimation(.easeIn(duration: 0.2)) { step = .wide }
+        guard await morphContinues(generation, milliseconds: 200) else { return }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { step = .avatarIn }
+        guard await morphContinues(generation, milliseconds: 380) else { return }
+        withAnimation(.spring(response: 0.44, dampingFraction: 0.9)) { step = .circle }
+        guard await morphContinues(generation, milliseconds: 620) else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { backdropMounted = true }
+        guard await morphContinues(generation, milliseconds: 32) else { return }
+        withAnimation(.easeInOut(duration: 0.45)) {
+            suck = 0
+            step = .controlsAway
+        }
+        guard await morphContinues(generation, milliseconds: 480) else { return }
+        withAnimation(.easeOut(duration: 0.3)) { step = .full }
+        guard await morphContinues(generation, milliseconds: 320) else { return }
+        var done = Transaction()
+        done.disablesAnimations = true
+        withTransaction(done) {
+            flightHome = .zero
+            flightPill = .zero
+        }
+    }
+
     private func updateProximity() {
-        let nearEar = !minimized && session.voiceOnly && !session.speakerOn && !session.cameraOn
+        let nearEar = !session.isMinimized && session.voiceOnly && !session.speakerOn && !session.cameraOn
         UIDevice.current.isProximityMonitoringEnabled = nearEar
+    }
+}
+
+private enum SetkaCallPillEdge: Equatable {
+    case top, bottom, leading, trailing
+
+    var isVertical: Bool {
+        self == .leading || self == .trailing
+    }
+}
+
+private struct SetkaCallPillPlacement: Equatable {
+    var edge: SetkaCallPillEdge = .top
+    var along: CGFloat = 0.5
+
+    func size(in size: CGSize, safe: EdgeInsets) -> CGSize {
+        if edge.isVertical {
+            return CGSize(width: 76, height: 168)
+        }
+        let width = min(max(size.width - safe.leading - safe.trailing - 16, 160), 340)
+        return CGSize(width: width, height: 56)
+    }
+
+    func center(in size: CGSize, safe: EdgeInsets) -> CGPoint {
+        let pill = self.size(in: size, safe: safe)
+        let margin: CGFloat = 8
+        let minX = safe.leading + pill.width / 2 + margin
+        let maxX = max(minX, size.width - safe.trailing - pill.width / 2 - margin)
+        let minY = safe.top + pill.height / 2 + margin
+        let maxY = max(minY, size.height - safe.bottom - pill.height / 2 - margin)
+        let fraction = min(max(along, 0), 1)
+        switch edge {
+        case .top:
+            return CGPoint(x: minX + (maxX - minX) * fraction, y: minY)
+        case .bottom:
+            return CGPoint(x: minX + (maxX - minX) * fraction, y: maxY)
+        case .leading:
+            return CGPoint(x: minX, y: minY + (maxY - minY) * fraction)
+        case .trailing:
+            return CGPoint(x: maxX, y: minY + (maxY - minY) * fraction)
+        }
+    }
+
+    static func snapped(to point: CGPoint, in size: CGSize, safe: EdgeInsets) -> SetkaCallPillPlacement {
+        let distances: [(SetkaCallPillEdge, CGFloat)] = [
+            (.top, point.y),
+            (.bottom, size.height - point.y),
+            (.leading, point.x),
+            (.trailing, size.width - point.x)
+        ]
+        let edge = distances.min { $0.1 < $1.1 }?.0 ?? .top
+        let probe = SetkaCallPillPlacement(edge: edge, along: 0)
+        let span = probe.center(in: size, safe: safe)
+        let end = SetkaCallPillPlacement(edge: edge, along: 1).center(in: size, safe: safe)
+        let along: CGFloat
+        if edge.isVertical {
+            let length = max(end.y - span.y, 1)
+            along = (point.y - span.y) / length
+        } else {
+            let length = max(end.x - span.x, 1)
+            along = (point.x - span.x) / length
+        }
+        return SetkaCallPillPlacement(edge: edge, along: min(max(along, 0), 1))
+    }
+}
+
+private enum SetkaCallMorphStep: Int, Comparable {
+    case full = 0
+    case controlsAway
+    case circle
+    case avatarIn
+    case wide
+    case chrome
+
+    static func < (lhs: SetkaCallMorphStep, rhs: SetkaCallMorphStep) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+private struct SetkaCallAvatarHomeKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 1 {
+            value = next
+        }
     }
 }
 
@@ -459,6 +1075,120 @@ private struct SetkaCallSignalBars: View {
             }
         }
         .accessibilityLabel("Качество связи")
+    }
+}
+
+/// One progress value places the call artwork so the avatar's home point lands on the pill.
+/// Scale and offset are recomputed from that value, so they cannot drift apart.
+private struct SetkaSuckTransform: ViewModifier, Animatable {
+    var progress: CGFloat
+    var home: CGPoint
+    var pill: CGPoint
+    var endScale: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let t = min(max(progress, 0), 1)
+        let scale = max(1 + (endScale - 1) * t, 0.02)
+        let targetX = home.x + (pill.x - home.x) * t
+        let targetY = home.y + (pill.y - home.y) * t
+        content
+            .scaleEffect(scale, anchor: .topLeading)
+            .offset(x: targetX - home.x * scale, y: targetY - home.y * scale)
+            .transaction { $0.animation = nil }
+    }
+}
+
+/// Circle that shrinks from the avatar onto the pill, then widens in place. The center is not animatable.
+private struct SetkaFlightDisc: ViewModifier, Animatable {
+    var progress: CGFloat
+    var home: CGPoint
+    var pill: CGPoint
+    var startDiameter: CGFloat
+    var endDiameter: CGFloat
+    var width: CGFloat
+    var height: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(progress, AnimatablePair(width, height)) }
+        set {
+            progress = newValue.first
+            width = newValue.second.first
+            height = newValue.second.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let t = min(max(progress, 0), 1)
+        let center = CGPoint(x: home.x + (pill.x - home.x) * t,
+                             y: home.y + (pill.y - home.y) * t)
+        let diameter = startDiameter + (endDiameter - startDiameter) * t
+        let widening = t >= 1 && (abs(width - endDiameter) > 0.5 || abs(height - endDiameter) > 0.5)
+        let size = widening ? CGSize(width: max(width, 1), height: max(height, 1)) : CGSize(width: diameter, height: diameter)
+        content
+            .frame(width: size.width, height: size.height)
+            .position(x: center.x, y: center.y)
+            .transaction { $0.animation = nil }
+    }
+}
+
+/// Avatar glued to the same center as the disc. Once the flight is over, only X and size can change.
+private struct SetkaAvatarFlight: ViewModifier, Animatable {
+    var progress: CGFloat
+    var home: CGPoint
+    var homeSide: CGFloat
+    var pill: CGPoint
+    var endSide: CGFloat
+    var parkedX: CGFloat
+    var parkedY: CGFloat
+    var parkedSide: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(progress, AnimatablePair(parkedX, parkedSide)) }
+        set {
+            progress = newValue.first
+            parkedX = newValue.second.first
+            parkedSide = newValue.second.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let t = min(max(progress, 0), 1)
+        let centerX = home.x + (pill.x - home.x) * t
+        let centerY = home.y + (pill.y - home.y) * t
+        let flyingSide = homeSide + (endSide - homeSide) * t
+        let x = t < 1 ? centerX : parkedX
+        let y = t < 1 ? centerY : parkedY
+        let side = max(t < 1 ? flyingSide : parkedSide, 1)
+        content
+            .scaleEffect(side / 128)
+            .position(x: x, y: y)
+            .transaction { $0.animation = nil }
+    }
+}
+
+/// Animates width and height only. The center is not animatable, so the circle cannot slide up or down while the pill opens.
+private struct SetkaFixedCenterFrame: ViewModifier, Animatable {
+    var width: CGFloat
+    var height: CGFloat
+    var center: CGPoint
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(width, height) }
+        set {
+            width = newValue.first
+            height = newValue.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: max(width, 1), height: max(height, 1))
+            .position(x: center.x, y: center.y)
     }
 }
 

@@ -15,13 +15,14 @@ final class SetkaMessageSendPriorityController {
         case file
         case audio
         case voice
+        case gallery
     }
 
     static let shared = SetkaMessageSendPriorityController()
 
     private struct HeavySendEntry {
         let token: UUID
-        let handle: SendAttachmentJoinHandleProtocol
+        let cancel: () -> Void
         let kind: HeavySendKind
         let startedAt: Date
     }
@@ -34,8 +35,13 @@ final class SetkaMessageSendPriorityController {
 
     @discardableResult
     func registerHeavySend(handle: SendAttachmentJoinHandleProtocol, kind: HeavySendKind) -> UUID {
+        registerHeavySend(cancel: { handle.cancel() }, kind: kind)
+    }
+
+    @discardableResult
+    func registerHeavySend(cancel: @escaping () -> Void, kind: HeavySendKind) -> UUID {
         let token = UUID()
-        let entry = HeavySendEntry(token: token, handle: handle, kind: kind, startedAt: Date())
+        let entry = HeavySendEntry(token: token, cancel: cancel, kind: kind, startedAt: Date())
         lock.lock()
         heavySends[token] = entry
         lock.unlock()
@@ -64,7 +70,7 @@ final class SetkaMessageSendPriorityController {
 
         for entry in staleEntries {
             MXLog.warning("Cancelling stale heavy send \(entry.kind.rawValue) to prioritize lightweight messages")
-            entry.handle.cancel()
+            entry.cancel()
         }
 
         return staleEntries.count

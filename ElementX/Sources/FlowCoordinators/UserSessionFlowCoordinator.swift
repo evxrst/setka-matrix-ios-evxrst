@@ -128,21 +128,15 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                                                                 flowParameters: flowParameters)
         contactsTabDetails = .init(tag: HomeTab.contacts, title: UntranslatedL10n.screenHomeTabContacts, icon: \.user, selectedIcon: \.userSolid)
         
-        if flowParameters.appSettings.globalSearchEnabled, #available(iOS 26.0, *) {
-            let searchCoordinator = SearchScreenCoordinator(parameters: .init(roomSummaryProvider: flowParameters.userSession.clientProxy.alternateRoomSummaryProvider,
-                                                                              clientProxy: flowParameters.userSession.clientProxy,
-                                                                              mediaProvider: flowParameters.userSession.mediaProvider))
-            let searchStackCoordinator = NavigationStackCoordinator()
-            searchStackCoordinator.setRootCoordinator(searchCoordinator)
-            
-            searchScreenCoordinator = searchCoordinator
-            searchTabNavigationStackCoordinator = searchStackCoordinator
-            searchTabDetails = .init(tag: HomeTab.search, title: UntranslatedL10n.screenHomeTabSearch, icon: \.search, selectedIcon: \.search, isSearch: true)
-        } else {
-            searchScreenCoordinator = nil
-            searchTabNavigationStackCoordinator = nil
-            searchTabDetails = nil
-        }
+        let searchCoordinator = SearchScreenCoordinator(parameters: .init(roomSummaryProvider: flowParameters.userSession.clientProxy.alternateRoomSummaryProvider,
+                                                                          clientProxy: flowParameters.userSession.clientProxy,
+                                                                          mediaProvider: flowParameters.userSession.mediaProvider))
+        let searchStackCoordinator = NavigationStackCoordinator()
+        searchStackCoordinator.setRootCoordinator(searchCoordinator)
+        
+        searchScreenCoordinator = searchCoordinator
+        searchTabNavigationStackCoordinator = searchStackCoordinator
+        searchTabDetails = .init(tag: HomeTab.search, title: UntranslatedL10n.screenHomeTabSearch, icon: \.search, selectedIcon: \.search, isSearch: true)
         
         onboardingStackCoordinator = NavigationStackCoordinator()
         onboardingFlowCoordinator = OnboardingFlowCoordinator(isNewLogin: isNewLogin,
@@ -172,6 +166,26 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     
     func start(animated: Bool) {
         stateMachine.tryEvent(.start)
+    }
+
+    private func openPlusShopChat() {
+        guard !isOpeningPlusShop else { return }
+        isOpeningPlusShop = true
+        let client = flowParameters.userSession.clientProxy
+        let userID = SetkaPlusShopBot.userID
+        Task { @MainActor in
+            defer { isOpeningPlusShop = false }
+            let roomID: String?
+            if case .success(let existing) = client.directRoomForUserID(userID), let existing, !existing.isEmpty {
+                roomID = existing
+            } else if case .success(let created) = await client.createDirectRoom(with: userID, expectedRoomName: "Сетка Плюс") {
+                roomID = created
+            } else {
+                roomID = nil
+            }
+            guard let roomID else { return }
+            handleAppRoute(.room(roomID: roomID, via: []), animated: true)
+        }
     }
     
     func stop() {
@@ -351,7 +365,16 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         ])]
     }
     
+    private var isOpeningPlusShop = false
+
     private func setupObservers() {
+        NotificationCenter.default.publisher(for: .setkaOpenPlusShop)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.openPlusShopChat()
+            }
+            .store(in: &cancellables)
+
         chatsTabFlowCoordinator.actionsPublisher
             .sink { [weak self] action in
                 guard let self else { return }
@@ -653,6 +676,21 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                 recoveryService.markFreshKeyPublished()
             }
             attemptStartingOnboarding()
+            await promptThreePIDIfNeeded()
+        }
+    }
+
+    private func promptThreePIDIfNeeded() async {
+        let api = SetkaAPIService(clientProxy: userSession.clientProxy)
+        let threePids = await (try? api.getThreePids().get()) ?? []
+        if threePids.contains(where: { $0.medium == .email }) {
+            return
+        }
+        let suggested = await api.suggestedAccountEmail()
+        await MainActor.run {
+            NotificationCenter.default.post(name: .setkaPromptThreePID,
+                                            object: nil,
+                                            userInfo: suggested.map { ["email": $0] })
         }
     }
     
@@ -939,6 +977,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     private func presentCallScreen(roomProxy: JoinedRoomProxyProtocol, voiceOnly: Bool) {
         guard flowParameters.ongoingCallRoomIDPublisher.value != roomProxy.id else {
             MXLog.info("Returning to existing call.")
+            (navigationTabCoordinator.overlayCoordinator as? SetkaNativeCallCoordinator)?.expand()
             return
         }
 
@@ -966,6 +1005,12 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     }
 
     private func hideCallScreenOverlay() {
+        // Navigation used to tear the overlay down, which hung up the native call
+        // and left call buttons hidden for that room. Collapse to the pill instead.
+        if let call = navigationTabCoordinator.overlayCoordinator as? SetkaNativeCallCoordinator {
+            call.minimize()
+            return
+        }
         dismissCallScreenIfNeeded()
     }
     

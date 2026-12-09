@@ -21,6 +21,7 @@ class MediaUploadPreviewScreenViewModel: MediaUploadPreviewScreenViewModelType, 
     
     private var processingTask: Task<Result<[MediaInfo], MediaUploadingPreprocessorError>, Never>
     private var requestHandle: SendAttachmentJoinHandleProtocol?
+    private var galleryRequestHandle: SendGalleryJoinHandleProtocol?
     private let clientProxy: ClientProxyProtocol
     
     private var actionsSubject: PassthroughSubject<MediaUploadPreviewScreenViewModelAction, Never> = .init()
@@ -67,13 +68,23 @@ class MediaUploadPreviewScreenViewModel: MediaUploadPreviewScreenViewModelType, 
                 
                 switch await processingTask.value {
                 case .success(let mediaInfos):
-                    for mediaInfo in mediaInfos {
-                        switch await sendAttachment(mediaInfo: mediaInfo, caption: caption) {
+                    if mediaInfos.count >= 2 {
+                        switch await sendGallery(mediaInfos: mediaInfos, caption: caption) {
                         case .success:
-                            caption = nil // Set the caption only on the first uploaded file.
+                            break
                         case .failure(let error):
-                            MXLog.error("Failed sending media with error: \(error)")
+                            MXLog.error("Failed sending gallery with error: \(error)")
                             showError(label: L10n.screenMediaUploadPreviewErrorFailedSending)
+                        }
+                    } else {
+                        for mediaInfo in mediaInfos {
+                            switch await sendAttachment(mediaInfo: mediaInfo, caption: caption) {
+                            case .success:
+                                caption = nil // Set the caption only on the first uploaded file.
+                            case .failure(let error):
+                                MXLog.error("Failed sending media with error: \(error)")
+                                showError(label: L10n.screenMediaUploadPreviewErrorFailedSending)
+                            }
                         }
                     }
                     
@@ -89,6 +100,7 @@ class MediaUploadPreviewScreenViewModel: MediaUploadPreviewScreenViewModelType, 
             }
         case .cancel:
             requestHandle?.cancel()
+            galleryRequestHandle?.cancel()
             actionsSubject.send(.dismiss)
         case .editedMedia(let image, let index):
             guard mediaURLs.indices.contains(index),
@@ -124,6 +136,40 @@ class MediaUploadPreviewScreenViewModel: MediaUploadPreviewScreenViewModelType, 
         }
     }
     
+    private func sendGallery(mediaInfos: [MediaInfo], caption: String?) async -> Result<Void, TimelineControllerError> {
+        let itemInfos = mediaInfos.map(galleryItemInfo)
+        return await timelineController.sendGallery(itemInfos: itemInfos, caption: caption) { [weak self] handle in
+            self?.galleryRequestHandle = handle
+        }
+    }
+
+    private func galleryItemInfo(for mediaInfo: MediaInfo) -> GalleryItemInfo {
+        switch mediaInfo {
+        case let .image(imageURL, thumbnailURL, imageInfo):
+            return .image(imageInfo: imageInfo,
+                          source: .file(filename: imageURL.path(percentEncoded: false)),
+                          caption: nil,
+                          formattedCaption: nil,
+                          thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)))
+        case let .video(videoURL, thumbnailURL, videoInfo):
+            return .video(videoInfo: videoInfo,
+                          source: .file(filename: videoURL.path(percentEncoded: false)),
+                          caption: nil,
+                          formattedCaption: nil,
+                          thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)))
+        case let .audio(audioURL, audioInfo):
+            return .audio(audioInfo: audioInfo,
+                          source: .file(filename: audioURL.path(percentEncoded: false)),
+                          caption: nil,
+                          formattedCaption: nil)
+        case let .file(fileURL, fileInfo):
+            return .file(fileInfo: fileInfo,
+                         source: .file(filename: fileURL.path(percentEncoded: false)),
+                         caption: nil,
+                         formattedCaption: nil)
+        }
+    }
+
     private func sendAttachment(mediaInfo: MediaInfo, caption: String?) async -> Result<Void, TimelineControllerError> {
         let requestHandle: ((SendAttachmentJoinHandleProtocol) -> Void) = { [weak self] handle in
             self?.requestHandle = handle
@@ -171,6 +217,7 @@ class MediaUploadPreviewScreenViewModel: MediaUploadPreviewScreenViewModelType, 
         userIndicatorController.retractIndicatorWithId(Self.loadingIndicatorIdentifier)
         state.shouldDisableInteraction = false
         requestHandle = nil
+        galleryRequestHandle = nil
     }
     
     private func showError(label: String) {

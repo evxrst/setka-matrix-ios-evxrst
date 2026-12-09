@@ -54,28 +54,27 @@ struct RoomStateEventStringBuilderTests {
     
     @Test
     func avatarChanges() {
-        // Changes by you.
+        // Avatar-only updates are omitted from the timeline.
         validateAvatarChange(senderID: userID, oldAvatarURL: "mxc://1", newAvatarURL: "mxc://2",
-                             expectedString: L10n.stateEventAvatarUrlChangedByYou)
+                             expectedString: nil)
         validateAvatarChange(senderID: userID, oldAvatarURL: "mxc://1", newAvatarURL: nil,
-                             expectedString: L10n.stateEventAvatarUrlChangedByYou)
+                             expectedString: nil)
         validateAvatarChange(senderID: userID, oldAvatarURL: nil, newAvatarURL: "mxc://1",
-                             expectedString: L10n.stateEventAvatarUrlChangedByYou)
+                             expectedString: nil)
         
-        // Changes by someone else.
         let senderID = "@bob:matrix.org"
         let senderName = "Bob"
         validateAvatarChange(senderID: senderID, senderName: senderName, oldAvatarURL: "mxc://1", newAvatarURL: "mxc://2",
-                             expectedString: L10n.stateEventAvatarUrlChanged(senderName))
+                             expectedString: nil)
         validateAvatarChange(senderID: senderID, senderName: senderName, oldAvatarURL: "mxc://1", newAvatarURL: nil,
-                             expectedString: L10n.stateEventAvatarUrlChanged(senderName))
+                             expectedString: nil)
         validateAvatarChange(senderID: senderID, senderName: senderName, oldAvatarURL: nil, newAvatarURL: "mxc://1",
-                             expectedString: L10n.stateEventAvatarUrlChanged(senderName))
+                             expectedString: nil)
     }
     
     private func validateAvatarChange(senderID: String, senderName: String? = nil,
                                       oldAvatarURL: String?, newAvatarURL: String?,
-                                      expectedString: String) {
+                                      expectedString: String?) {
         let sender = TimelineItemSender(id: senderID, displayName: senderName)
         let string = stringBuilder.buildProfileChangeString(displayName: senderName,
                                                             previousDisplayName: senderName,

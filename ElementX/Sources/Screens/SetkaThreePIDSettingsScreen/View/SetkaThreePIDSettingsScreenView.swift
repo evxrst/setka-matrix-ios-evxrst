@@ -9,6 +9,7 @@ import SwiftUI
 
 struct SetkaThreePIDSettingsScreenView: View {
     @ObservedObject var context: SetkaThreePIDSettingsScreenViewModel.Context
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Group {
@@ -22,6 +23,13 @@ struct SetkaThreePIDSettingsScreenView: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert(item: $context.alertInfo)
         .toolbar {
+            if context.viewState.allowsSkip {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Позже") {
+                        dismiss()
+                    }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("Добавить email") {
@@ -91,7 +99,6 @@ struct SetkaThreePIDSettingsScreenView: View {
         }
     }
 
-    @ViewBuilder
     private var verifySheet: some View {
         ElementNavigationStack {
             Form {
@@ -103,16 +110,10 @@ struct SetkaThreePIDSettingsScreenView: View {
                     }
                 }
 
-                if context.viewState.pendingVerification?.medium == .msisdn {
-                    Section("Код подтверждения") {
-                        TextField("Код из письма", text: $context.verificationCode)
-                            .keyboardType(.numberPad)
-                    }
-                }
-
-                Section("Пароль") {
-                    SecureField("Пароль аккаунта", text: $context.password)
-                        .textContentType(.password)
+                Section("Код подтверждения") {
+                    TextField("Код из письма", text: $context.verificationCode)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
                 }
 
                 if let error = context.viewState.error {
@@ -158,16 +159,61 @@ struct SetkaThreePIDSettingsScreenView: View {
                   secondaryButton: .init(title: L10n.actionCancel, role: .cancel, action: nil))
     }
 
-    @ViewBuilder
     private var content: some View {
         List {
             let emails = context.viewState.threePids.filter { $0.medium == .email }
             let phones = context.viewState.threePids.filter { $0.medium == .msisdn }
 
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Почта нужна, чтобы войти и получать коды", systemImage: "1.circle.fill")
+                    Label("Телефон можно не добавлять", systemImage: "2.circle")
+                    Label("Код на номер приходит на почту, номер пишите с +", systemImage: "3.circle")
+                }
+                .font(.compound.bodySM)
+                .foregroundStyle(Color.compound.textSecondary)
+                .padding(.vertical, 4)
+            }
+
+            if emails.isEmpty {
+                Section("Почта") {
+                    if let suggested = context.viewState.suggestedEmail, !suggested.isEmpty {
+                        Label(suggested, systemImage: "checkmark.seal")
+                            .font(.compound.bodyMD)
+                        Text("Эта почта уже есть во входе через auth.setka-matrix.ru. Подтвердите её кодом из письма.")
+                            .font(.compound.bodySM)
+                            .foregroundStyle(Color.compound.textSecondary)
+                    }
+                    TextField("name@mail.ru", text: $context.newEmail)
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                    Button("Отправить код на почту") {
+                        context.send(viewAction: .addEmail(context.newEmail))
+                    }
+                    .disabled(context.newEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+
+            Section("Добавить телефон") {
+                TextField("+79991234567", text: $context.newPhone)
+                    .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
+                Text(emails.isEmpty && context.viewState.suggestedEmail == nil
+                    ? "Сначала подтвердите почту. Без неё сервер не примет номер."
+                    : "8 999… мы сами превратим в +7999…. Код придёт на почту.")
+                    .font(.compound.bodySM)
+                    .foregroundStyle(Color.compound.textSecondary)
+                Button("Отправить код") {
+                    context.send(viewAction: .addPhone(context.newPhone))
+                }
+                .disabled(context.newPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
             if !emails.isEmpty {
-                Section("Email") {
+                Section("Привязанная почта") {
                     ForEach(emails) { threePid in
-                        HStack {
+                        HStack(spacing: 8) {
                             Image(systemName: "envelope")
                             Text(threePid.address)
                         }
@@ -183,9 +229,9 @@ struct SetkaThreePIDSettingsScreenView: View {
             }
 
             if !phones.isEmpty {
-                Section("Телефон") {
+                Section("Привязанные номера") {
                     ForEach(phones) { threePid in
-                        HStack {
+                        HStack(spacing: 8) {
                             Image(systemName: "phone")
                             Text(threePid.address)
                         }
@@ -200,10 +246,12 @@ struct SetkaThreePIDSettingsScreenView: View {
                 }
             }
 
-            if context.viewState.threePids.isEmpty {
-                ContentUnavailableView("Нет привязанных данных",
-                                       systemImage: "envelope.open",
-                                       description: Text("Добавьте email или телефон"))
+            if context.viewState.threePids.isEmpty, context.viewState.suggestedEmail == nil {
+                Section {
+                    Text("Пока ничего не привязано. Почту можно подтвердить сейчас или нажать «Позже» и вернуться из настроек.")
+                        .font(.compound.bodySM)
+                        .foregroundStyle(Color.compound.textSecondary)
+                }
             }
 
             if let error = context.viewState.error {

@@ -50,8 +50,10 @@ protocol SetkaAPIServiceProtocol {
     func getPrivacy() async -> Result<SetkaPrivacy, SetkaAPIError>
     func setPrivacy(_ privacy: SetkaPrivacyUpdate) async -> Result<SetkaPrivacy, SetkaAPIError>
     func getThreePids() async -> Result<[SetkaThreePid], SetkaAPIError>
+    func suggestedAccountEmail() async -> String?
     func requestEmailToken(email: String, sendAttempt: Int, clientSecret: String) async -> Result<(String, SetkaTokenResult), SetkaAPIError>
-    func requestMsisdnToken(phoneNumber: String, sendAttempt: Int, clientSecret: String, country: String) async -> Result<(String, SetkaTokenResult), SetkaAPIError>
+    func requestMsisdnToken(phoneNumber: String, sendAttempt: Int, clientSecret: String, country: String, email: String?) async -> Result<(String, SetkaTokenResult), SetkaAPIError>
+    func submitEmailToken(sid: String, clientSecret: String, token: String) async -> Result<Void, SetkaAPIError>
     func submitMsisdnToken(sid: String, clientSecret: String, token: String) async -> Result<Void, SetkaAPIError>
     func addThreePidWithPassword(sid: String, clientSecret: String, password: String) async -> Result<Void, SetkaAPIError>
     func deleteThreePid(medium: String, address: String) async -> Result<Void, SetkaAPIError>
@@ -97,7 +99,7 @@ extension SetkaAPIServiceProtocol {
     }
 
     func requestMsisdnToken(phoneNumber: String, sendAttempt: Int, clientSecret: String) async -> Result<(String, SetkaTokenResult), SetkaAPIError> {
-        await requestMsisdnToken(phoneNumber: phoneNumber, sendAttempt: sendAttempt, clientSecret: clientSecret, country: "")
+        await requestMsisdnToken(phoneNumber: phoneNumber, sendAttempt: sendAttempt, clientSecret: clientSecret, country: "", email: nil)
     }
 }
 
@@ -505,41 +507,57 @@ final class SetkaAPIService: SetkaAPIServiceProtocol {
         return result.map(\.threepids)
     }
 
+    func suggestedAccountEmail() async -> String? {
+        guard case .success(let profile) = await getSetkaProfile(for: clientProxy.userID, isOwnUser: true) else { return nil }
+        let email = profile.email?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let email, !email.isEmpty else { return nil }
+        return email
+    }
+
     func requestEmailToken(email: String, sendAttempt: Int, clientSecret: String) async -> Result<(String, SetkaTokenResult), SetkaAPIError> {
-        let path = "/_matrix/client/v3/account/3pid/email/requestToken"
+        // The stock Matrix route is not mounted (`M_UNRECOGNIZED`). Setka sends the code itself.
+        let path = "/_matrix/client/v3/setka/3pid/email/requestToken"
         do {
             let body = try JSONEncoder().encode(SetkaRequestEmailTokenBody(clientSecret: clientSecret, email: email, sendAttempt: sendAttempt))
             let result = await request(method: "POST", path: path, body: body)
             return result.flatMap { data in
                 guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let sid = json["sid"] as? String else {
+                      let tokenResult = SetkaTokenResult(from: json) else {
                     return .failure(.decodingError(NSError(domain: "SetkaAPI", code: 0)))
                 }
-                guard let tokenResult = try? SetkaTokenResult(from: json) else {
-                    return .failure(.decodingError(NSError(domain: "SetkaAPI", code: 0)))
-                }
-                return .success((sid, tokenResult))
+                return .success((clientSecret, tokenResult))
             }
         } catch {
             return .failure(.networkError(error))
         }
     }
 
-    func requestMsisdnToken(phoneNumber: String, sendAttempt: Int, clientSecret: String, country: String = "") async -> Result<(String, SetkaTokenResult), SetkaAPIError> {
+    func requestMsisdnToken(phoneNumber: String, sendAttempt: Int, clientSecret: String, country: String = "", email: String? = nil) async -> Result<(String, SetkaTokenResult), SetkaAPIError> {
         let path = "/_matrix/client/v3/setka/3pid/msisdn/requestTokenEmail"
         do {
-            let body = try JSONEncoder().encode(SetkaRequestMsisdnTokenBody(clientSecret: clientSecret, phoneNumber: phoneNumber, sendAttempt: sendAttempt, country: country))
+            let body = try JSONEncoder().encode(SetkaRequestMsisdnTokenBody(clientSecret: clientSecret,
+                                                                            phoneNumber: phoneNumber,
+                                                                            sendAttempt: sendAttempt,
+                                                                            country: country,
+                                                                            email: email))
             let result = await request(method: "POST", path: path, body: body)
             return result.flatMap { data in
                 guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let sid = json["sid"] as? String else {
+                      let tokenResult = SetkaTokenResult(from: json) else {
                     return .failure(.decodingError(NSError(domain: "SetkaAPI", code: 0)))
                 }
-                guard let tokenResult = try? SetkaTokenResult(from: json) else {
-                    return .failure(.decodingError(NSError(domain: "SetkaAPI", code: 0)))
-                }
-                return .success((sid, tokenResult))
+                return .success((clientSecret, tokenResult))
             }
+        } catch {
+            return .failure(.networkError(error))
+        }
+    }
+
+    func submitEmailToken(sid: String, clientSecret: String, token: String) async -> Result<Void, SetkaAPIError> {
+        let path = "/_matrix/client/v3/setka/3pid/email/submit_token"
+        do {
+            let body = try JSONEncoder().encode(SetkaSubmitTokenBody(clientSecret: clientSecret, sid: sid, token: token))
+            return await request(method: "POST", path: path, body: body).map { _ in () }
         } catch {
             return .failure(.networkError(error))
         }

@@ -156,14 +156,33 @@ struct TimelineItemMenu: View {
             dismiss()
             context.send(viewAction: .toggleReaction(key: emoji, itemID: item.id))
         } label: {
-            Text(emoji)
-                .font(.compound.headingLG)
+            reactionGlyph(for: emoji)
                 .padding(8)
                 .background(Circle()
                     .foregroundColor(reactionBackgroundColor(for: emoji)))
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .accessibilityLabel(hasReacted(to: emoji) ? L10n.a11yRemoveReaction(emoji) : L10n.a11yAddReaction(emoji))
+        .accessibilityLabel(hasReacted(to: emoji) ? L10n.a11yRemoveReaction(reactionLabel(for: emoji)) : L10n.a11yAddReaction(reactionLabel(for: emoji)))
+    }
+
+    /// Custom emoji reactions are stored as `mxc://` URLs. The menu must draw the image, not the URL.
+    @ViewBuilder
+    private func reactionGlyph(for emoji: String) -> some View {
+        if emoji.hasPrefix("mxc://"), let url = URL(string: emoji) {
+            LoadableImage(url: url, mediaProvider: context.mediaProvider) {
+                Image(systemName: "face.smiling")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Color.compound.iconSecondary)
+            }
+            .frame(width: 32, height: 32)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        } else {
+            Text(emoji)
+                .font(.compound.headingLG)
+        }
+    }
+
+    private func reactionLabel(for emoji: String) -> String {
+        emoji.hasPrefix("mxc://") ? "emoji" : emoji
     }
     
     private func hasReacted(to emoji: String) -> Bool {

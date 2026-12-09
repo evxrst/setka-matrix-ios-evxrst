@@ -25,6 +25,8 @@ struct HomeScreen: View {
     @State private var scrollViewAdapter = ScrollViewAdapter()
     @State private var showSetkaPlusPromo = false
     @State private var showFoldersEditor = false
+    @State private var showThreePIDPrompt = false
+    @State private var threePIDViewModel: SetkaThreePIDSettingsScreenViewModel?
     @State private var homeBackgroundOffsetY: CGFloat = 0
     /// Not observed: writing the timestamp must not rebuild the list.
     @State private var backgroundSampleClock = HomeBackgroundSampleClock()
@@ -64,6 +66,7 @@ struct HomeScreen: View {
                               playerChrome: $playerChrome,
                               isPlayerExpanded: $isPlayerExpanded,
                               storiesExpansion: $storiesExpansion,
+                              storiesAreExpanded: $storiesAreExpanded,
                               principalDockCompensation: $principalDockCompensation,
                               morphProgress: $playerMorphProgress,
                               toolbarChromeAnimation: toolbarChromeAnimation)
@@ -130,6 +133,21 @@ struct HomeScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .setkaShowChatFoldersEditor)) { _ in
             showFoldersEditor = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .setkaPromptThreePID)) { note in
+            guard let clientProxy = context.viewState.clientProxy else { return }
+            let suggested = note.userInfo?["email"] as? String
+            threePIDViewModel = SetkaThreePIDSettingsScreenViewModel(setkaAPIService: SetkaAPIService(clientProxy: clientProxy),
+                                                                     allowsSkip: true,
+                                                                     suggestedEmail: suggested)
+            showThreePIDPrompt = true
+        }
+        .sheet(isPresented: $showThreePIDPrompt) {
+            if let threePIDViewModel {
+                ElementNavigationStack {
+                    SetkaThreePIDSettingsScreenView(context: threePIDViewModel.context)
+                }
+            }
         }
         .sheet(isPresented: $showFoldersEditor) {
             SetkaChatFoldersEditorView(store: foldersStore,

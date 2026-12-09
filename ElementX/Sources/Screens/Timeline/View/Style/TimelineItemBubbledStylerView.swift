@@ -221,23 +221,6 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
         }
     }
     
-    @ViewBuilder
-    private var channelCommentsFooter: some View {
-        if isChannelMainFeed, !isChannelVideoNotePost {
-            let replyCount: Int = {
-                switch timelineItem.properties.threadSummary {
-                case .loaded(_, _, _, let numberOfReplies):
-                    return numberOfReplies
-                default:
-                    return 0
-                }
-            }()
-            SetkaChannelCommentsRow(replyCount: replyCount) {
-                context.send(viewAction: .displayThread(itemID: timelineItem.id))
-            }
-        }
-    }
-
     var messageBubbleWithActions: some View {
         messageBubble
             .onDoubleTap {
@@ -303,32 +286,26 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
                               cornerRadius: resolvedChannelBubbleCornerRadius,
                               color: resolvedBubbleColor,
                               gradientColors: resolvedBubbleGradientColors)
+            // Cap where text wraps. The bubble stays as wide as its text or media
+            // and the row above keeps it on the leading edge.
             .frame(maxWidth: usesChannelPostLayout ? channelBubbleMaxWidth : nil, alignment: .leading)
-            // Text posts must receive the channel width proposal so inline custom emoji
-            // and text calculate the same wrapped height as the timeline cell.
-            .fixedSize(horizontal: isChannelMediaPost, vertical: false)
     }
 
     private var channelBubbleMaxWidth: CGFloat {
         UIScreen.main.bounds.width - (bubbleHorizontalPadding * 2) - bubbleSideInset
     }
 
+    @ViewBuilder
     private var postBubbleContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            channelPostBubbleHeader
-
-            if showsChannelNameInBubble {
-                SetkaChannelBubbleDivider()
-                    .padding(.bottom, 8)
-            }
-
-            if usesChannelPostLayout {
+        if usesChannelPostLayout, !isChannelVideoNotePost {
+            channelPostBubble
+        } else if usesChannelPostLayout {
+            VStack(alignment: .leading, spacing: 0) {
                 contentWithReply
-                botInlineKeyboard
-
                 channelPostMetaSection
-
-            } else {
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
                 contentWithReply
                     .timelineItemSendInfo(timelineItem: timelineItem, adjustedDeliveryStatus: adjustedDeliveryStatus, context: context)
 
@@ -338,13 +315,68 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
 
                 bubbleReactionsSection
             }
+        }
+    }
 
-            if isChannelMainFeed, !isChannelVideoNotePost {
-                SetkaChannelBubbleDivider(opacity: 0.92, height: 1)
-                    .padding(.top, 4)
+    /// Width comes from the text and media. The name, time and comment row fill that
+    /// width afterwards, so a short post stays narrow and still sits on the leading edge.
+    private var channelPostBubble: some View {
+        TimelineBubbleLayout(spacing: 0) {
+            channelPostBubbleHeader
+                .timelineBubbleLayoutSize(.natural)
+
+            if showsChannelNameInBubble {
+                SetkaChannelBubbleDivider()
+                    .padding(.bottom, 8)
+                    .hidden()
+                    .timelineBubbleLayoutSize(.bubbleWidth(mode: .layout))
+                SetkaChannelBubbleDivider()
+                    .padding(.bottom, 8)
+                    .timelineBubbleLayoutSize(.bubbleWidth(mode: .rendering))
             }
 
-            channelCommentsFooter
+            contentWithReply
+                .timelineBubbleLayoutSize(.natural)
+
+            botInlineKeyboard
+                .timelineBubbleLayoutSize(.bubbleWidth(mode: .rendering))
+
+            standardChannelPostMetaSection(fillsWidth: false)
+                .hidden()
+                .timelineBubbleLayoutSize(.bubbleWidth(mode: .layout))
+            standardChannelPostMetaSection(fillsWidth: true)
+                .timelineBubbleLayoutSize(.bubbleWidth(mode: .rendering))
+
+            if isChannelMainFeed {
+                SetkaChannelBubbleDivider(opacity: 0.92, height: 1)
+                    .padding(.top, 4)
+                    .padding(.bottom, 2)
+                    .hidden()
+                    .timelineBubbleLayoutSize(.bubbleWidth(mode: .layout))
+                SetkaChannelBubbleDivider(opacity: 0.92, height: 1)
+                    .padding(.top, 4)
+                    .timelineBubbleLayoutSize(.bubbleWidth(mode: .rendering))
+
+                channelCommentsRow(fillsWidth: false)
+                    .hidden()
+                    .timelineBubbleLayoutSize(.bubbleWidth(mode: .layout))
+                channelCommentsRow(fillsWidth: true)
+                    .timelineBubbleLayoutSize(.bubbleWidth(mode: .rendering))
+            }
+        }
+    }
+
+    private func channelCommentsRow(fillsWidth: Bool) -> some View {
+        let replyCount: Int = {
+            switch timelineItem.properties.threadSummary {
+            case .loaded(_, _, _, let numberOfReplies):
+                return numberOfReplies
+            default:
+                return 0
+            }
+        }()
+        return SetkaChannelCommentsRow(replyCount: replyCount, fillsWidth: fillsWidth) {
+            context.send(viewAction: .displayThread(itemID: timelineItem.id))
         }
     }
 
@@ -362,11 +394,11 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
         if isChannelVideoNotePost {
             videoNoteChannelPostMetaSection
         } else {
-            standardChannelPostMetaSection
+            standardChannelPostMetaSection(fillsWidth: true)
         }
     }
 
-    private var standardChannelPostMetaSection: some View {
+    private func standardChannelPostMetaSection(fillsWidth: Bool) -> some View {
         HStack(alignment: .center, spacing: 6) {
             if showsBubbleReactions {
                 TimelineReactionsView(context: context,
@@ -380,7 +412,9 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
                     .onTapGesture { }
             }
 
-            Spacer(minLength: 8)
+            if fillsWidth {
+                Spacer(minLength: 8)
+            }
 
             SetkaChannelPostMetaRow(viewCount: channelPostViewCount,
                                     timestamp: timelineItem.timestamp,
@@ -392,26 +426,22 @@ struct TimelineItemBubbledStylerView<Content: View>: View {
     }
 
     private var videoNoteChannelPostMetaSection: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             if showsBubbleReactions {
-                HStack(spacing: 0) {
-                    TimelineReactionsView(context: context,
-                                          itemID: timelineItem.id,
-                                          reactions: timelineItem.properties.reactions,
-                                          isLayoutRTL: false,
-                                          embeddedInBubble: true)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.leading, -2)
-                        .onTapGesture { }
-                    Spacer(minLength: 0)
-                }
+                TimelineReactionsView(context: context,
+                                      itemID: timelineItem.id,
+                                      reactions: timelineItem.properties.reactions,
+                                      isLayoutRTL: false,
+                                      embeddedInBubble: true)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.leading, -2)
+                    .onTapGesture { }
             }
 
             HStack(alignment: .center, spacing: 8) {
                 SetkaChannelPostMetaRow(viewCount: channelPostViewCount,
                                         timestamp: timelineItem.timestamp,
                                         isEdited: timelineItem.properties.isEdited)
-                Spacer(minLength: 8)
                 SetkaChannelCircleCommentsButton(replyCount: channelVideoNoteReplyCount) {
                     context.send(viewAction: .displayThread(itemID: timelineItem.id))
                 }
@@ -653,6 +683,13 @@ private extension EdgeInsets {
     }
     
     static var zero: Self = .init(around: 0)
+}
+
+extension EventBasedTimelineItemProtocol {
+    var hasGalleryCaption: Bool {
+        guard let gallery = self as? GalleryRoomTimelineItem else { return false }
+        return gallery.content.caption?.isEmpty == false
+    }
 }
 
 private struct PinnedIndicatorViewModifier: ViewModifier {

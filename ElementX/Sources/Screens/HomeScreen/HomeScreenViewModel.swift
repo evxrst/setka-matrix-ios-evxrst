@@ -28,7 +28,6 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     private var setkaEnrichmentTask: Task<Void, Never>?
     private var setkaPresencePollTask: Task<Void, Never>?
     private var setkaEmojiIndexTask: Task<Void, Never>?
-    private var messageSearchTask: Task<Void, Never>?
     private var hasLoadedSetkaEmojiIndex = false
     /// Profile decorations cache — presence uses `SetkaPresenceService` instead.
     private var setkaProfileCacheByUserID: [String: CachedSetkaListProfile] = [:]
@@ -88,9 +87,9 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
                                            bindings: .init(filtersState: .init(appSettings: appSettings))),
                    mediaProvider: userSession.mediaProvider)
         
-        if appSettings.globalSearchEnabled, #available(iOS 26.0, *) {
-            state.isRoomListSearchEnabled = false
-        }
+        // Search lives on the dedicated Search screen (the same one the Global Search
+        // developer option used to reveal). The chat list does not filter in place.
+        state.isRoomListSearchEnabled = false
         
         state.clientProxy = userSession.clientProxy
         
@@ -243,7 +242,6 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
         
         setupConnectionStatusSubscriptions()
         setupPlusSubscription()
-        setupMessageSearchSubscriptions()
         Task { await loadOwnStatusEmojiAndPacks() }
     }
     
@@ -384,26 +382,11 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
     // MARK: - Private
     
     private func updateFilter() {
-        if state.shouldHideRoomList {
-            roomSummaryProvider?.setFilter(.excludeAll)
-            state.messageSearchHits = []
-            state.isSearchingMessages = false
-            Task { _ = await userSession.clientProxy.searchService.setQuery("") }
+        if let spaceFilter = spaceFilterSubject.value {
+            roomSummaryProvider?.setFilter(.rooms(roomsIDs: spaceFilter.descendants,
+                                                  filters: state.bindings.filtersState.activeFilters.set))
         } else {
-            if state.bindings.isSearchFieldFocused {
-                roomSummaryProvider?.setFilter(.search(query: state.bindings.searchQuery))
-                scheduleMessageSearch(query: state.bindings.searchQuery)
-            } else {
-                state.messageSearchHits = []
-                state.isSearchingMessages = false
-                Task { _ = await userSession.clientProxy.searchService.setQuery("") }
-                if let spaceFilter = spaceFilterSubject.value {
-                    roomSummaryProvider?.setFilter(.rooms(roomsIDs: spaceFilter.descendants,
-                                                          filters: state.bindings.filtersState.activeFilters.set))
-                } else {
-                    roomSummaryProvider?.setFilter(.all(filters: state.bindings.filtersState.activeFilters.set))
-                }
-            }
+            roomSummaryProvider?.setFilter(.all(filters: state.bindings.filtersState.activeFilters.set))
         }
     }
     
@@ -439,55 +422,6 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             next[room.id] = entry
         }
         state.setkaRoomMetadata = next
-    }
-    
-    private func scheduleMessageSearch(query: String) {
-        messageSearchTask?.cancel()
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            state.messageSearchHits = []
-            state.isSearchingMessages = false
-            messageSearchTask = Task { _ = await userSession.clientProxy.searchService.setQuery("") }
-            return
-        }
-        state.isSearchingMessages = true
-        messageSearchTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(280))
-            guard !Task.isCancelled, let self else { return }
-            _ = await userSession.clientProxy.searchService.setQuery(trimmed)
-        }
-    }
-    
-    private func setupMessageSearchSubscriptions() {
-        userSession.clientProxy.searchService.resultsPublisher
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] results in
-                guard let self else { return }
-                guard state.bindings.isSearchFieldFocused,
-                      !state.bindings.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    state.messageSearchHits = []
-                    state.isSearchingMessages = false
-                    return
-                }
-                state.messageSearchHits = results.prefix(30).map { result in
-                    let summary = self.userSession.clientProxy.roomSummaryForIdentifier(result.roomID)
-                    let message = SearchScreenMessage(result,
-                                                      roomSummary: summary,
-                                                      isOutgoing: result.sender.id == self.userSession.clientProxy.userID)
-                    let previewText: String = {
-                        if let preview = message.preview {
-                            return String(preview.characters)
-                        }
-                        return message.roomName
-                    }()
-                    return HomeScreenMessageSearchHit(id: result.eventID,
-                                                      roomID: result.roomID,
-                                                      roomName: message.roomName,
-                                                      preview: previewText)
-                }
-                state.isSearchingMessages = false
-            }
-            .store(in: &cancellables)
     }
     
     private func setupConnectionStatusSubscriptions() {
@@ -824,7 +758,7 @@ class HomeScreenViewModel: HomeScreenViewModelType, HomeScreenViewModelProtocol 
             contactDisplayNamesByRoomID = contacts.reduce(into: [:]) { result, contact in
                 guard let name = contact.displayName?
                     .trimmingCharacters(in: .whitespacesAndNewlines),
-                      !name.isEmpty else {
+                    !name.isEmpty else {
                     return
                 }
                 for key in SetkaContactHelper.roomIDLookupKeys(contact.roomID) {

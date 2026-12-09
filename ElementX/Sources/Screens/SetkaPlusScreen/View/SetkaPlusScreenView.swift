@@ -58,9 +58,11 @@ struct SetkaPlusScreenView: View {
                     SetkaPlusVoucherCard(voucherCode: $context.voucherCode,
                                          isEnabled: true,
                                          isBusy: context.viewState.isRedeemingVoucher,
-                                         footerText: context.viewState.checkoutConfig.voucherFooterText) {
-                        context.send(viewAction: .redeemVoucher)
-                    }
+                                         footerText: context.viewState.checkoutConfig.voucherFooterText,
+                                         onRedeem: { context.send(viewAction: .redeemVoucher) },
+                                         onBuyPromo: {
+                                             NotificationCenter.default.post(name: .setkaOpenPlusShop, object: nil)
+                                         })
                 } header: {
                     Text(UntranslatedL10n.screenSetkaPlusVoucherSection)
                         .compoundListSectionHeader()

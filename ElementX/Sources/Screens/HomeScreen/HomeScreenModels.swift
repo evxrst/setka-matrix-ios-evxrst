@@ -90,13 +90,6 @@ enum HomeScreenConnectionStatus: Equatable {
     }
 }
 
-struct HomeScreenMessageSearchHit: Identifiable, Equatable {
-    let id: String
-    let roomID: String
-    let roomName: String
-    let preview: String
-}
-
 struct HomeScreenOnlineStory: Identifiable, Equatable {
     let id: String
     let roomID: String
@@ -173,8 +166,8 @@ struct HomeScreenViewState: BindableState {
     var shouldShowSpaceFilters = false
     var selectedSpaceFilter: SpaceServiceFilter?
     
-    /// Inline room list search is disabled when the dedicated global search tab is shown instead.
-    var isRoomListSearchEnabled = true
+    /// The chat list no longer searches in place. Search is the dedicated Search screen.
+    var isRoomListSearchEnabled = false
     
     /// Telegram-style connection title status.
     var connectionStatus: HomeScreenConnectionStatus = .connecting
@@ -186,9 +179,6 @@ struct HomeScreenViewState: BindableState {
     var isPlusActive = false
     /// Labs opt-in for experimental Stories on the home screen.
     var setkaStoriesEnabled = false
-    /// Message hits for the room-list search field (in addition to room-name filter).
-    var messageSearchHits: [HomeScreenMessageSearchHit] = []
-    var isSearchingMessages = false
     
     /// Cached direct-chat rooms for stories — independent of the active list filter.
     var onlineStoryRooms: [HomeScreenRoom] = []

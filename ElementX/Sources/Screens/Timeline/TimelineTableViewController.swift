@@ -231,6 +231,7 @@ class TimelineTableViewController: UIViewController {
         // A real estimate lets UIKit jump by offset instead of measuring every older row.
         tableView.estimatedRowHeight = 56
         tableView.rowHeight = UITableView.automaticDimension
+        // A fling remeasures every hosting cell. Cached heights skip that until the finger lifts.
         tableView.estimatedSectionHeaderHeight = 0
         tableView.estimatedSectionFooterHeight = 0
         tableView.isPrefetchingEnabled = false
@@ -690,6 +691,17 @@ extension TimelineTableViewController: UITableViewDelegate {
     
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         sendLastVisibleItemReadReceipt()
+    }
+
+    /// While the finger is down, rows we already measured keep that height.
+    /// Idle layout stays self-sizing, so a reaction can still grow the bubble.
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        guard scrollViewIsScrolling,
+              let id = dataSource?.itemIdentifier(for: indexPath),
+              let height = rowHeightCache[id] else {
+            return UITableView.automaticDimension
+        }
+        return height
     }
 
     func tableView(_ tableView: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {

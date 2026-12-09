@@ -200,6 +200,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             Task { await timelineController.processItemDisappearance(id) }
         case .mediaTapped(let id):
             Task { await handleMediaTapped(with: id) }
+        case .galleryMediaTapped(let itemID, let index):
+            Task { await handleGalleryMediaTapped(itemID, index: index) }
         case .itemSendInfoTapped(let itemID):
             handleItemSendInfoTapped(itemID: itemID)
         case .toggleReaction(let emoji, let itemID):
@@ -835,6 +837,17 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         }
     }
     
+    private func handleGalleryMediaTapped(_ itemID: TimelineItemIdentifier, index: Int) async {
+        state.showLoading = true
+        let action = await timelineInteractionHandler.processGalleryTap(itemID, index: index)
+        if case .displayMediaPreview(let item, let timelineViewModelKind) = action {
+            actionsSubject.send(.composer(action: .removeFocus))
+            let mediaPreviewViewModel = makeMediaPreviewViewModel(item: item, timelineViewModelKind: timelineViewModelKind)
+            actionsSubject.send(.displayMediaPreview(mediaPreviewViewModel))
+        }
+        state.showLoading = false
+    }
+
     private func handleMediaTapped(with itemID: TimelineItemIdentifier) async {
         if await presentCompactPlayerIfAudio(itemID) {
             return
@@ -1001,17 +1014,54 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     
     private func relayBotMessageIfNeeded(text: String) async {
         guard roomProxy.infoPublisher.value.isEncrypted else { return }
-        let bots = roomProxy.membersPublisher.value.filter(SetkaBotIdentity.isBot)
+        var members = roomProxy.membersPublisher.value
+        if !members.contains(where: SetkaBotIdentity.isBot) {
+            members = await roomProxy.members() ?? members
+        }
+        let bots = members.filter(SetkaBotIdentity.isBot)
         guard !bots.isEmpty else { return }
-        
+
+        // The server only forwards the plaintext when it can see the real event.
+        // An empty id is ignored, so the bot never receives /start or /newbot.
+        guard let eventID = await waitForOwnEventID(matching: text) else {
+            MXLog.error("Bot relay skipped: sent message has no event id yet")
+            return
+        }
+
         for bot in bots {
-            switch await setkaAPIService.relayBotMessage(botUserID: bot.userID, eventID: "", text: text) {
+            switch await setkaAPIService.relayBotMessage(botUserID: bot.userID, eventID: eventID, text: text) {
             case .success:
                 break
             case .failure(let error):
                 MXLog.error("Failed relaying encrypted bot message to \(bot.userID): \(error)")
             }
         }
+    }
+
+    private func waitForOwnEventID(matching text: String) async -> String? {
+        let needle = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for _ in 0..<20 {
+            if let eventID = ownEventID(matching: needle) {
+                return eventID
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return ownEventID(matching: needle)
+    }
+
+    private func ownEventID(matching text: String) -> String? {
+        for item in timelineController.timelineItems.reversed() {
+            guard let message = item as? EventBasedMessageTimelineItemProtocol,
+                  message.isOutgoing,
+                  let eventID = message.id.eventID,
+                  eventID.hasPrefix("$") else { continue }
+            guard case .text(let content) = message.contentType else { continue }
+            let body = content.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            if body == text {
+                return eventID
+            }
+        }
+        return nil
     }
     
     func sendSetkaSticker(_ sticker: SetkaSticker) async {

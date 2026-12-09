@@ -36,6 +36,15 @@ final class SetkaNativeCallCoordinator: CoordinatorProtocol {
         session.leave()
     }
 
+    /// Room changes must collapse the call, not hang up.
+    func minimize() {
+        session.isMinimized = true
+    }
+
+    func expand() {
+        session.isMinimized = false
+    }
+
     func toPresentable() -> AnyView {
         AnyView(SetkaNativeCallView(session: session,
                                     roomAvatar: roomAvatar,

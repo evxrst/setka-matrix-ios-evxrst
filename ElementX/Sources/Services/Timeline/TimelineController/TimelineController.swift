@@ -373,6 +373,20 @@ class TimelineController: TimelineControllerProtocol {
             return .failure(error)
         }
     }
+
+    func sendGallery(itemInfos: [GalleryItemInfo],
+                     caption: String?,
+                     requestHandle: @MainActor (SendGalleryJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError> {
+        switch await activeTimeline.sendGallery(itemInfos: itemInfos,
+                                                caption: caption,
+                                                requestHandle: requestHandle).mapError(TimelineControllerError.timelineProxyError) {
+        case .success:
+            callbacks.send(.messageSentOrEdited)
+            return .success(())
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
     
     func sendLocation(body: String,
                       geoURI: GeoURI,

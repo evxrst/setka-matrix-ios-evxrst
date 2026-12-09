@@ -87,7 +87,8 @@ struct VideoRoomTimelineView: View {
             }
         } else {
             thumbnail
-                .timelineMediaFrame(imageInfo: imageInfo)
+                .frame(width: metrics.width, height: metrics.height)
+                .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: hasMediaCaption ? 6 : 0))
         }
     }

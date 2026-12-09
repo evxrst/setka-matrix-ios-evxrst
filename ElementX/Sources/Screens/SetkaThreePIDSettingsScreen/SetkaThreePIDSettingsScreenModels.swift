@@ -30,10 +30,16 @@ struct SetkaPendingThreePidVerification: Equatable {
     let clientSecret: String
 }
 
+extension Notification.Name {
+    static let setkaPromptThreePID = Notification.Name("io.setka.promptThreePID")
+}
+
 struct SetkaThreePIDSettingsScreenViewState: BindableState {
     var isLoading = true
     var isVerifying = false
+    var allowsSkip = false
     var threePids: [SetkaThreePid] = []
+    var suggestedEmail: String?
     var pendingVerification: SetkaPendingThreePidVerification?
     var error: String?
     var successMessage: String?

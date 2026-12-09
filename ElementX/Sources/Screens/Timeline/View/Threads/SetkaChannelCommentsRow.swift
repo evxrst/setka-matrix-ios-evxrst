@@ -13,6 +13,7 @@ struct SetkaChannelCommentsRow: View {
     @Environment(\.setkaCustomization) private var setkaCustomization
 
     let replyCount: Int
+    var fillsWidth = true
     let action: () -> Void
 
     var body: some View {
@@ -27,15 +28,18 @@ struct SetkaChannelCommentsRow: View {
                     .foregroundStyle(accentColor)
                     .lineLimit(1)
 
-                Spacer(minLength: 4)
+                if fillsWidth {
+                    Spacer(minLength: 4)
+                }
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(accentColor.opacity(0.75))
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+            .frame(minHeight: 44)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(SetkaChannelCommentsRowButtonStyle())
@@ -63,8 +67,8 @@ private struct SetkaChannelCommentsRowButtonStyle: ButtonStyle {
 struct SetkaChannelCommentsRow_Previews: PreviewProvider, TestablePreview {
     static var previews: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SetkaChannelCommentsRow(replyCount: 0, action: { })
-            SetkaChannelCommentsRow(replyCount: 12, action: { })
+            SetkaChannelCommentsRow(replyCount: 0) { }
+            SetkaChannelCommentsRow(replyCount: 12) { }
         }
         .padding()
         .background(Color.compound._bgBubbleIncoming)

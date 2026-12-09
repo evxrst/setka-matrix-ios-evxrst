@@ -34,6 +34,8 @@ struct RoomTimelineItemView: View {
             SeparatorRoomTimelineView(timelineItem: item)
         case .image(let item):
             ImageRoomTimelineView(timelineItem: item)
+        case .gallery(let item):
+            SetkaGalleryTimelineView(timelineItem: item)
         case .video(let item):
             videoTimelineView(for: item)
         case .audio(let item):
@@ -84,9 +86,9 @@ struct RoomTimelineItemView: View {
     private func videoTimelineView(for item: VideoRoomTimelineItem) -> some View {
         if SetkaTimelineHelper.isVideoNote(filename: item.content.filename) {
             let playerState = context?.viewState.audioPlayerStateProvider?(item.id) ?? AudioPlayerState(id: .timelineItemIdentifier(item.id),
-                                                                                                         title: SetkaTimelineHelper.displayName(filename: item.content.filename,
-                                                                                                                                                caption: item.content.caption),
-                                                                                                         duration: item.content.videoInfo.duration)
+                                                                                                        title: SetkaTimelineHelper.displayName(filename: item.content.filename,
+                                                                                                                                               caption: item.content.caption),
+                                                                                                        duration: item.content.videoInfo.duration)
             VideoRoomTimelineView(timelineItem: item, playerState: playerState)
         } else {
             VideoRoomTimelineView(timelineItem: item)

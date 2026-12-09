@@ -128,6 +128,7 @@
 "screen_setka_plus_payment_cancelled" = "Оплата не завершена";
 "screen_setka_plus_payment_timeout" = "Не удалось подтвердить оплату. Попробуйте обновить статус позже.";
 "screen_setka_plus_payment_invalid_url" = "Неверная ссылка оплаты. Обновите приложение или обратитесь в поддержку.";
+"screen_setka_plus_voucher_buy" = "Купить промокод";
 "screen_setka_plus_voucher_section" = "Промокод";
 "screen_setka_plus_voucher_title" = "Активировать промокод";
 "screen_setka_plus_voucher_placeholder" = "Введите промокод";
@@ -298,3 +299,11 @@
 "screen_setka_launch_skip_hint" = "Нажмите, чтобы пропустить";
 "screen_settings_quick_reaction" = "Быстрая реакция";
 "screen_settings_quick_reaction_hint" = "Двойное нажатие на сообщение";
+"screen_home_folder_empty" = "В этой папке пока нет чатов";
+"screen_home_search_recent" = "Недавние";
+"screen_home_search_chats" = "Чаты";
+"screen_home_search_channels" = "Каналы";
+"screen_home_search_apps" = "Приложения";
+"screen_home_search_posts" = "Посты";
+"screen_home_search_new" = "новое";
+"screen_home_search_nothing" = "Ничего не найдено";

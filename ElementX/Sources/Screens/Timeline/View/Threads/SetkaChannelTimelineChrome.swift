@@ -27,15 +27,13 @@ struct SetkaChannelPostInBubbleHeader: View {
                 .foregroundColor(Color.compound.textPrimary)
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
-
-            Spacer(minLength: 0)
         }
     }
 }
 
 struct SetkaChannelBubbleDivider: View {
     /// Default is subtle (under the channel name). Comments row uses a higher value.
-    var opacity: Double = 0.22
+    var opacity = 0.22
     var height: CGFloat = 1 / UIScreen.main.scale
 
     var body: some View {

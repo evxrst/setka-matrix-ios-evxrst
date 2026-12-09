@@ -67,9 +67,9 @@ struct SetkaPlusPromoView: View {
                         SetkaPlusVoucherCard(voucherCode: $voucherCode,
                                              isEnabled: true,
                                              isBusy: isRedeemingVoucher,
-                                             footerText: checkoutConfig.voucherFooterText) {
-                            Task { await redeemVoucher() }
-                        }
+                                             footerText: checkoutConfig.voucherFooterText,
+                                             onRedeem: { Task { await redeemVoucher() } },
+                                             onBuyPromo: openPlusShop)
                     } header: {
                         Text(UntranslatedL10n.screenSetkaPlusVoucherSection)
                     }
@@ -184,6 +184,11 @@ struct SetkaPlusPromoView: View {
                 ? UntranslatedL10n.screenSetkaPlusCheckoutDisabled
                 : err.localizedDescription
         }
+    }
+
+    private func openPlusShop() {
+        dismiss()
+        NotificationCenter.default.post(name: .setkaOpenPlusShop, object: nil)
     }
 
     private func redeemVoucher() async {

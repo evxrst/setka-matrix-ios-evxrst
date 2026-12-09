@@ -143,12 +143,23 @@ struct SetkaRequestMsisdnTokenBody: Codable {
     let phoneNumber: String
     let sendAttempt: Int
     let country: String
+    let email: String?
 
     enum CodingKeys: String, CodingKey {
         case phoneNumber = "phone_number"
         case clientSecret = "client_secret"
         case sendAttempt = "send_attempt"
         case country
+        case email
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(clientSecret, forKey: .clientSecret)
+        try container.encode(phoneNumber, forKey: .phoneNumber)
+        try container.encode(sendAttempt, forKey: .sendAttempt)
+        try container.encode(country, forKey: .country)
+        try container.encodeIfPresent(email, forKey: .email)
     }
 }
 

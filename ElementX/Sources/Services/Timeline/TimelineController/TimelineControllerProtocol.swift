@@ -129,6 +129,10 @@ protocol TimelineControllerProtocol: Sendable {
                    videoInfo: VideoInfo,
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError>
+
+    func sendGallery(itemInfos: [GalleryItemInfo],
+                     caption: String?,
+                     requestHandle: @MainActor (SendGalleryJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError>
     
     func sendVoiceMessage(url: URL,
                           audioInfo: AudioInfo,

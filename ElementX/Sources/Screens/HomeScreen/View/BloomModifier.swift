@@ -194,8 +194,12 @@ final class HomeScrollEdgeCoordinator {
            scrollView.tag != Self.homeVerticalScrollViewTag,
            scrollView.isPagingEnabled,
            scrollView.contentSize.width > scrollView.bounds.width + 1 {
-            scrollView.contentInsetAdjustmentBehavior = .never
-            scrollView.alwaysBounceVertical = false
+            if scrollView.contentInsetAdjustmentBehavior != .never {
+                scrollView.contentInsetAdjustmentBehavior = .never
+            }
+            if scrollView.alwaysBounceVertical {
+                scrollView.alwaysBounceVertical = false
+            }
             scrollView.delaysContentTouches = false
             scrollView.canCancelContentTouches = true
         }
@@ -214,16 +218,27 @@ private struct HomeFilterPageTabViewConfigurator: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        guard !context.coordinator.didIsolate else { return }
         DispatchQueue.main.async {
+            guard !context.coordinator.didIsolate else { return }
             var candidate: UIView? = uiView.superview
             while let view = candidate {
                 HomeScrollEdgeCoordinator.shared.isolateFilterTabViewHost(view)
                 if view.subviews.contains(where: { $0 is UIScrollView && ($0 as? UIScrollView)?.contentSize.width ?? 0 > $0.bounds.width }) {
+                    context.coordinator.didIsolate = true
                     break
                 }
                 candidate = view.superview
             }
         }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    final class Coordinator {
+        var didIsolate = false
     }
 }
 
@@ -235,8 +250,12 @@ private struct HomeRoomListScrollEdgeModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .introspect(.scrollView, on: .supportedVersions) { scrollView in
-                scrollView.alwaysBounceVertical = true
-                scrollView.contentInsetAdjustmentBehavior = .automatic
+                if !scrollView.alwaysBounceVertical {
+                    scrollView.alwaysBounceVertical = true
+                }
+                if scrollView.contentInsetAdjustmentBehavior != .automatic {
+                    scrollView.contentInsetAdjustmentBehavior = .automatic
+                }
             }
     }
 }

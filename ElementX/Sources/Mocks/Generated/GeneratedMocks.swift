@@ -13051,6 +13051,34 @@ class TimelineControllerMock: TimelineControllerProtocol, @unchecked Sendable {
             return sendVideoUrlThumbnailURLVideoInfoCaptionRequestHandleReturnValue
         }
     }
+    //MARK: - sendGallery
+
+    private let sendGalleryItemInfosCaptionRequestHandleCallsCountLock = NSLock()
+    private var sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount = 0
+    var sendGalleryItemInfosCaptionRequestHandleCallsCount: Int {
+        get { sendGalleryItemInfosCaptionRequestHandleCallsCountLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount } }
+        set { sendGalleryItemInfosCaptionRequestHandleCallsCountLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount = newValue } }
+    }
+    var sendGalleryItemInfosCaptionRequestHandleCalled: Bool {
+        return sendGalleryItemInfosCaptionRequestHandleCallsCount > 0
+    }
+
+    private let sendGalleryItemInfosCaptionRequestHandleReturnValueLock = NSLock()
+    private var sendGalleryItemInfosCaptionRequestHandleUnderlyingReturnValue: Result<Void, TimelineControllerError>!
+    var sendGalleryItemInfosCaptionRequestHandleReturnValue: Result<Void, TimelineControllerError>! {
+        get { sendGalleryItemInfosCaptionRequestHandleReturnValueLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingReturnValue } }
+        set { sendGalleryItemInfosCaptionRequestHandleReturnValueLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingReturnValue = newValue } }
+    }
+    var sendGalleryItemInfosCaptionRequestHandleClosure: (([GalleryItemInfo], String?, @MainActor (SendGalleryJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError>)?
+
+    func sendGallery(itemInfos: [GalleryItemInfo], caption: String?, requestHandle: @MainActor (SendGalleryJoinHandleProtocol) -> Void) async -> Result<Void, TimelineControllerError> {
+        sendGalleryItemInfosCaptionRequestHandleCallsCountLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount += 1 }
+        if let sendGalleryItemInfosCaptionRequestHandleClosure = sendGalleryItemInfosCaptionRequestHandleClosure {
+            return await sendGalleryItemInfosCaptionRequestHandleClosure(itemInfos, caption, requestHandle)
+        } else {
+            return sendGalleryItemInfosCaptionRequestHandleReturnValue
+        }
+    }
     //MARK: - sendVoiceMessage
 
     private let sendVoiceMessageUrlAudioInfoWaveformRequestHandleCallsCountLock = NSLock()
@@ -13846,6 +13874,34 @@ class TimelineProxyMock: TimelineProxyProtocol, @unchecked Sendable {
             return await sendVideoUrlThumbnailURLVideoInfoCaptionRequestHandleClosure(url, thumbnailURL, videoInfo, caption, requestHandle)
         } else {
             return sendVideoUrlThumbnailURLVideoInfoCaptionRequestHandleReturnValue
+        }
+    }
+    //MARK: - sendGallery
+
+    private let sendGalleryItemInfosCaptionRequestHandleCallsCountLock = NSLock()
+    private var sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount = 0
+    var sendGalleryItemInfosCaptionRequestHandleCallsCount: Int {
+        get { sendGalleryItemInfosCaptionRequestHandleCallsCountLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount } }
+        set { sendGalleryItemInfosCaptionRequestHandleCallsCountLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount = newValue } }
+    }
+    var sendGalleryItemInfosCaptionRequestHandleCalled: Bool {
+        return sendGalleryItemInfosCaptionRequestHandleCallsCount > 0
+    }
+
+    private let sendGalleryItemInfosCaptionRequestHandleReturnValueLock = NSLock()
+    private var sendGalleryItemInfosCaptionRequestHandleUnderlyingReturnValue: Result<Void, TimelineProxyError>!
+    var sendGalleryItemInfosCaptionRequestHandleReturnValue: Result<Void, TimelineProxyError>! {
+        get { sendGalleryItemInfosCaptionRequestHandleReturnValueLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingReturnValue } }
+        set { sendGalleryItemInfosCaptionRequestHandleReturnValueLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingReturnValue = newValue } }
+    }
+    var sendGalleryItemInfosCaptionRequestHandleClosure: (([GalleryItemInfo], String?, @MainActor (SendGalleryJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError>)?
+
+    func sendGallery(itemInfos: [GalleryItemInfo], caption: String?, requestHandle: @MainActor (SendGalleryJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
+        sendGalleryItemInfosCaptionRequestHandleCallsCountLock.withLock { sendGalleryItemInfosCaptionRequestHandleUnderlyingCallsCount += 1 }
+        if let sendGalleryItemInfosCaptionRequestHandleClosure = sendGalleryItemInfosCaptionRequestHandleClosure {
+            return await sendGalleryItemInfosCaptionRequestHandleClosure(itemInfos, caption, requestHandle)
+        } else {
+            return sendGalleryItemInfosCaptionRequestHandleReturnValue
         }
     }
     //MARK: - sendVoiceMessage

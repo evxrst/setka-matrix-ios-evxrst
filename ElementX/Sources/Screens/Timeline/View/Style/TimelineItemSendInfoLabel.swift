@@ -180,8 +180,8 @@ private extension TimelineItemSendInfo {
             liveLocationTimelineItem.layout
         case let message as EventBasedMessageTimelineItemProtocol:
             switch message {
-            case is ImageRoomTimelineItem, is VideoRoomTimelineItem:
-                .overlay(capsuleStyle: !message.hasMediaCaption)
+            case is ImageRoomTimelineItem, is VideoRoomTimelineItem, is GalleryRoomTimelineItem:
+                .overlay(capsuleStyle: !message.hasMediaCaption && !message.hasGalleryCaption)
             case is AudioRoomTimelineItem, is FileRoomTimelineItem:
                 // swiftlint:disable:next void_function_in_ternary
                 message.hasMediaCaption ? .overlay(capsuleStyle: false) : .horizontal(spacing: 0) // No spacing as the content already contains it.

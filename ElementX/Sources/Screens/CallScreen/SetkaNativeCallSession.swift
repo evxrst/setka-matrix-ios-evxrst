@@ -9,6 +9,7 @@ import AVFoundation
 import Foundation
 import LiveKit
 import MatrixRustSDK
+import UIKit
 
 struct SetkaCallTile: Identifiable {
     let id: String
@@ -46,6 +47,13 @@ final class SetkaNativeCallSession: ObservableObject {
     @Published private(set) var quality = 3
     @Published private(set) var title: String
     @Published var selectedTileID: String?
+    /// Collapsed to the floating pill. The LiveKit session stays up.
+    @Published var isMinimized = false {
+        didSet {
+            guard oldValue != isMinimized, !isMinimized else { return }
+            refreshTiles()
+        }
+    }
 
     let isDirect: Bool
     let voiceOnly: Bool
@@ -88,6 +96,8 @@ final class SetkaNativeCallSession: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        SetkaCallRuntime.setActive(true)
         Task { await connect() }
     }
 
@@ -157,6 +167,8 @@ final class SetkaNativeCallSession: ObservableObject {
     func leave() {
         guard !left else { return }
         left = true
+        UIApplication.shared.isIdleTimerDisabled = false
+        SetkaCallRuntime.setActive(false)
         timer?.cancel()
         declineHandle?.cancel()
         keyExchange?.stop()
@@ -251,8 +263,14 @@ final class SetkaNativeCallSession: ObservableObject {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !self.left else { return }
                 self.duration += 1
-                self.reconnecting = self.liveKitRoom?.connectionState == .reconnecting
-                self.quality = Self.qualityBars(self.liveKitRoom?.localParticipant.connectionQuality ?? .unknown)
+                let reconnecting = self.liveKitRoom?.connectionState == .reconnecting
+                if self.reconnecting != reconnecting {
+                    self.reconnecting = reconnecting
+                }
+                let quality = Self.qualityBars(self.liveKitRoom?.localParticipant.connectionQuality ?? .unknown)
+                if self.quality != quality {
+                    self.quality = quality
+                }
                 self.refreshTiles()
                 let remoteCount = self.liveKitRoom?.remoteParticipants.count ?? 0
                 if remoteCount == 0 {
@@ -282,6 +300,7 @@ final class SetkaNativeCallSession: ObservableObject {
     }
 
     private func refreshTiles() {
+        guard !isMinimized else { return }
         guard let room = liveKitRoom else { return }
         for item in receivedKeys {
             installKey(identity: item.identity, index: item.index, bytes: item.bytes)

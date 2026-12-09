@@ -8,6 +8,8 @@
 
 import SwiftUI
 
+/// import SwiftUI
+
 @MainActor
 protocol CoordinatorProtocol: AnyObject {
     func start()
@@ -24,3 +26,5 @@ extension CoordinatorProtocol {
         AnyView(Text("View not configured"))
     }
 }
+
+

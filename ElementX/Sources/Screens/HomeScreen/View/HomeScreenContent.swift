@@ -37,6 +37,7 @@ struct HomeScreenContent: View {
     @Binding var playerChrome: HomeCompactPlayerChrome
     @Binding var isPlayerExpanded: Bool
     @Binding var storiesExpansion: CGFloat
+    @Binding var storiesAreExpanded: Bool
     @Binding var principalDockCompensation: CGFloat
     @Binding var morphProgress: CGFloat
     var toolbarChromeAnimation: Animation = .spring(response: 0.48, dampingFraction: 0.86)
@@ -136,7 +137,12 @@ struct HomeScreenContent: View {
                         listViewportHeight = height
                     }
                     .onChange(of: geometry.safeAreaInsets.bottom) { _, inset in
-                        listBottomSafeAreaInset = inset
+                        // The tab bar inset flickers while the list is moving and that shake
+                        // shows up as the folders and the chats jumping against each other.
+                        guard scrollViewAdapter.isScrolling.value == false else { return }
+                        let rounded = inset.rounded()
+                        guard abs(listBottomSafeAreaInset - rounded) > 1 else { return }
+                        listBottomSafeAreaInset = rounded
                     }
             }
         }
@@ -187,7 +193,7 @@ struct HomeScreenContent: View {
                 scrollableBanners
 
                 if filteredRooms.isEmpty {
-                    Text("В этой папке пока нет чатов")
+                    Text(UntranslatedL10n.tr("Untranslated", "screen_home_folder_empty"))
                         .font(.compound.bodyMD)
                         .foregroundStyle(Color.compound.textSecondary)
                         .multilineTextAlignment(.center)
@@ -333,62 +339,70 @@ struct HomeScreenContent: View {
         }()
 
         let storiesHeight: CGFloat = {
-            guard context.viewState.shouldShowStoriesStub, storiesExpansion > 0.01 else { return 0 }
-            let gap: CGFloat = storiesExpansion > 0.05 ? 8 : 0
-            return storiesExpandedRowHeight * storiesExpansion + gap
+            // Only the committed open state reserves space. Tracking the rubber-band
+            // value here resizes the list on every frame and the chats shake.
+            guard context.viewState.shouldShowStoriesStub, storiesAreExpanded, !context.isSearchFieldFocused else { return 0 }
+            return storiesExpandedRowHeight + 8
         }()
 
         return homeSearchReserve + filtersHeight + storiesHeight
     }
 
-    /// Filters sit tight under search; stories expand above them and grow the spacer with them.
+    /// Stories sit above search, like Telegram. Folders stay pinned under the search.
     @ViewBuilder
     private var pinnedHomeChrome: some View {
         let showHeaderPlayer = isCompactPlayerVisible
             && (playerChrome == .header || playerChrome == .morphingToHeader || playerChrome == .morphingToDock)
         let showFilters = context.viewState.shouldShowFilters
-        let showStories = context.viewState.shouldShowStoriesStub
+        let showStories = context.viewState.shouldShowStoriesStub && !context.isSearchFieldFocused
         let showSearch = context.viewState.isRoomListSearchEnabled
 
         if showStories || showFilters || showHeaderPlayer || showSearch {
-            SetkaHomeCollapsingSearch(scrollEvents: scrollViewAdapter.didScroll,
-                                      scrollView: { scrollViewAdapter.scrollView },
-                                      searchRowHeight: homeSearchRowHeight,
-                                      showsSearch: showSearch,
-                                      collapsePaused: context.isSearchFieldFocused,
-                                      search: {
-                                          SetkaHomeSearchField(query: $context.searchQuery,
-                                                               isFocused: $context.isSearchFieldFocused)
-                                      },
-                                      pinned: {
-                                          VStack(spacing: storiesExpansion > 0.05 ? 8 : 0) {
-                                              if showStories {
-                                                  HomeScreenStoriesExpandedRow(stories: context.viewState.onlineStories,
-                                                                               ownAvatarURL: context.viewState.userAvatarURL,
-                                                                               ownDisplayName: context.viewState.userDisplayName,
-                                                                               ownUserID: context.viewState.userID,
-                                                                               mediaProvider: context.mediaProvider,
-                                                                               expansion: storiesExpansion,
-                                                                               onSelectStory: { story in
-                                                                                   context.send(viewAction: .selectOnlineStory(roomIdentifier: story.roomID))
-                                                                               },
-                                                                               onSelectOwnStory: {
-                                                                                   context.send(viewAction: .openOwnStoryStub)
-                                                                               })
-                                                                               .animation(.spring(response: 0.55, dampingFraction: 0.92), value: storiesExpansion)
-                                              }
+            VStack(spacing: 0) {
+                if showStories {
+                    HomeScreenStoriesExpandedRow(stories: context.viewState.onlineStories,
+                                                 ownAvatarURL: context.viewState.userAvatarURL,
+                                                 ownDisplayName: context.viewState.userDisplayName,
+                                                 ownUserID: context.viewState.userID,
+                                                 mediaProvider: context.mediaProvider,
+                                                 expansion: storiesExpansion,
+                                                 onSelectStory: { story in
+                                                     context.send(viewAction: .selectOnlineStory(roomIdentifier: story.roomID))
+                                                 },
+                                                 onSelectOwnStory: {
+                                                     context.send(viewAction: .openOwnStoryStub)
+                                                 })
+                                                 .animation(.spring(response: 0.55, dampingFraction: 0.92), value: storiesExpansion)
+                                                 .padding(.bottom, storiesExpansion > 0.05 ? 8 : 0)
+                }
+                SetkaHomeCollapsingSearch(scrollEvents: scrollViewAdapter.didScroll,
+                                          scrollView: { scrollViewAdapter.scrollView },
+                                          searchRowHeight: homeSearchRowHeight,
+                                          showsSearch: showSearch,
+                                          collapsePaused: context.isSearchFieldFocused,
+                                          activePageID: foldersStore.selectedFolderID,
+                                          search: {
+                                              SetkaHomeSearchField(query: $context.searchQuery,
+                                                                   isFocused: $context.isSearchFieldFocused)
+                                          },
+                                          pinned: {
                                               if showFilters || showHeaderPlayer {
                                                   filtersAndPlayerChrome(showFilters: showFilters, showHeaderPlayer: showHeaderPlayer)
-                                                      .readHeight($pinnedFiltersChromeHeight)
+                                                      .onGeometryChange(for: CGFloat.self) { geometry in
+                                                          geometry.size.height.rounded()
+                                                      } action: { newValue in
+                                                          guard abs(newValue - pinnedFiltersChromeHeight) > 1 else { return }
+                                                          pinnedFiltersChromeHeight = newValue
+                                                      }
                                               }
-                                          }
-                                      })
-                                      .background(Color.clear)
-                                      .onChange(of: showFilters || showHeaderPlayer) { _, shown in
-                                          if !shown {
-                                              pinnedFiltersChromeHeight = 0
-                                          }
-                                      }
+                                          })
+            }
+            .background(Color.clear)
+            .onChange(of: showFilters || showHeaderPlayer) { _, shown in
+                if !shown {
+                    pinnedFiltersChromeHeight = 0
+                }
+            }
         }
     }
 
@@ -614,9 +628,13 @@ private struct SetkaHomeCollapsingSearch<Search: View, Pinned: View>: View {
     let searchRowHeight: CGFloat
     let showsSearch: Bool
     let collapsePaused: Bool
+    /// Folder page currently on screen. A freshly swiped page rests at offset 0, which would reopen search and leave a gap under the folders.
+    let activePageID: UUID?
     @ViewBuilder var search: () -> Search
     @ViewBuilder var pinned: () -> Pinned
     @State private var collapse: CGFloat = 0
+    /// Collapse to keep until the new page has been scrolled up to match it.
+    @State private var heldCollapse: CGFloat?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -636,14 +654,33 @@ private struct SetkaHomeCollapsingSearch<Search: View, Pinned: View>: View {
         }
         .onChange(of: collapsePaused) { _, paused in
             if paused {
+                heldCollapse = nil
                 collapse = 0
                 if let scrollView = scrollView() {
                     let top = -scrollView.adjustedContentInset.top
-                    scrollView.setContentOffset(CGPoint(x: 0, y: top), animated: true)
+                    scrollView.setContentOffset(CGPoint(x: 0, y: top), animated: false)
                 }
             }
             updateCollapse()
         }
+        .onChange(of: activePageID) { _, _ in
+            heldCollapse = collapse
+            DispatchQueue.main.async {
+                alignActivePageToCollapse()
+                DispatchQueue.main.async {
+                    alignActivePageToCollapse()
+                }
+            }
+        }
+    }
+
+    /// Puts the newly shown folder list under the already-collapsed search, so the spacer does not appear as a gap.
+    private func alignActivePageToCollapse() {
+        guard showsSearch, collapse > 0.02, let scrollView = scrollView() else { return }
+        let top = -scrollView.adjustedContentInset.top
+        let targetY = top + searchRowHeight * collapse
+        guard scrollView.contentOffset.y < targetY - 0.5 else { return }
+        scrollView.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
     }
 
     private func updateCollapse() {
@@ -654,6 +691,16 @@ private struct SetkaHomeCollapsingSearch<Search: View, Pinned: View>: View {
         guard !collapsePaused, let scrollView = scrollView() else { return }
         let offset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
         let next = min(max(offset / searchRowHeight, 0), 1)
+        if let held = heldCollapse {
+            if abs(next - held) < 0.08 {
+                heldCollapse = nil
+            } else if next + 0.05 < held, !scrollView.isDragging, !scrollView.isDecelerating {
+                // The new page is still at the top. Don't treat that as "open the search".
+                return
+            } else {
+                heldCollapse = nil
+            }
+        }
         if abs(next - collapse) > 0.004 {
             collapse = next
         }
@@ -675,10 +722,23 @@ private struct SetkaHomeSearchField: View {
                     .textFieldStyle(.plain)
                     .font(.compound.bodyMD)
                     .focused($focused)
+                    .id("setka-home-search-field")
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                if !query.isEmpty {
+                if focused {
+                    Button {
+                        query = ""
+                        focused = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.compound.textSecondary)
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.actionCancel)
+                } else if !query.isEmpty {
                     Button {
                         query = ""
                     } label: {
@@ -692,15 +752,6 @@ private struct SetkaHomeSearchField: View {
             .frame(height: 44)
             .frame(maxWidth: .infinity)
             .background { homeSearchFieldBackground }
-
-            if focused {
-                Button(L10n.actionCancel) {
-                    query = ""
-                    focused = false
-                }
-                .font(.compound.bodyLG)
-                .buttonStyle(.plain)
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

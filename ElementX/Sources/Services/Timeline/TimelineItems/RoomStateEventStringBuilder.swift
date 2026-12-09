@@ -106,7 +106,8 @@ struct RoomStateEventStringBuilder {
                 return nil
             }
         case (false, true, false):
-            return L10n.stateEventAvatarUrlChanged(displayName ?? member)
+            // Avatar-only updates are not shown in the timeline.
+            return nil
         case (true, false, true):
             if let displayName, let previousDisplayName {
                 return L10n.stateEventDisplayNameChangedFromByYou(previousDisplayName, displayName)
@@ -119,13 +120,12 @@ struct RoomStateEventStringBuilder {
                 return nil
             }
         case (false, true, true):
-            return L10n.stateEventAvatarUrlChangedByYou
+            return nil
         case (true, true, _):
-            // When both have changed, get the string for the display name and tack on that the avatar changed too.
-            guard let string = buildProfileChangeString(displayName: displayName, previousDisplayName: previousDisplayName,
-                                                        avatarURLString: nil, previousAvatarURLString: nil,
-                                                        member: member, memberIsYou: memberIsYou) else { return nil }
-            return string + "\n" + L10n.stateEventAvatarChangedToo
+            // Keep the name change. The avatar half is not announced.
+            return buildProfileChangeString(displayName: displayName, previousDisplayName: previousDisplayName,
+                                            avatarURLString: nil, previousAvatarURLString: nil,
+                                            member: member, memberIsYou: memberIsYou)
         case (false, false, _):
             MXLog.error("Nothing changed, shouldn't be possible. Filtering the item.")
             return nil
@@ -136,17 +136,8 @@ struct RoomStateEventStringBuilder {
         let displayName = sender.disambiguatedDisplayName ?? sender.id
         
         switch state {
-        case .roomAvatar(let url):
-            switch (url, isOutgoing) {
-            case (.some, false):
-                return L10n.stateEventRoomAvatarChanged(displayName)
-            case (nil, false):
-                return L10n.stateEventRoomAvatarRemoved(displayName)
-            case (.some, true):
-                return L10n.stateEventRoomAvatarChangedByYou
-            case (nil, true):
-                return L10n.stateEventRoomAvatarRemovedByYou
-            }
+        case .roomAvatar:
+            return nil
         case .roomCreate:
             return isOutgoing ? L10n.stateEventRoomCreatedByYou : L10n.stateEventRoomCreated(displayName)
         case .roomEncryption:

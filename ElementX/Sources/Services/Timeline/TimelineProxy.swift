@@ -375,6 +375,33 @@ final class TimelineProxy: TimelineProxyProtocol {
         
         return .success(())
     }
+
+    func sendGallery(itemInfos: [GalleryItemInfo],
+                     caption: String?,
+                     requestHandle: @MainActor (SendGalleryJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
+        MXLog.info("Sending gallery (\(itemInfos.count) items)")
+
+        do {
+            let handle = try timeline.sendGallery(params: .init(caption: caption,
+                                                                formattedCaption: nil,
+                                                                mentions: nil,
+                                                                inReplyTo: nil),
+                                                  itemInfos: itemInfos)
+            let priorityToken = SetkaMessageSendPriorityController.shared.registerHeavySend(cancel: { handle.cancel() },
+                                                                                            kind: .gallery)
+            defer { SetkaMessageSendPriorityController.shared.completeHeavySend(token: priorityToken) }
+
+            await requestHandle(handle)
+
+            try await handle.join()
+            MXLog.info("Finished sending gallery")
+        } catch {
+            MXLog.error("Failed sending gallery with error: \(error)")
+            return .failure(.sdkError(error))
+        }
+
+        return .success(())
+    }
     
     func sendVoiceMessage(url: URL,
                           audioInfo: AudioInfo,

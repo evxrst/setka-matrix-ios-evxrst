@@ -18,6 +18,7 @@ struct SetkaAnimatedLoaderView: View {
 
     var body: some View {
         SetkaLoaderFrameView()
+            .frame(width: size * 0.72, height: size * 0.72)
             .frame(width: size, height: size)
             .accessibilityLabel(L10n.commonLoading)
     }
@@ -63,12 +64,10 @@ private final class SetkaLoaderFrameSource {
 
     private let views = NSHashTable<SetkaLoaderImageView>.weakObjects()
     private let reel = SetkaLoaderReel()
-    private var link: CADisplayLink?
-    private var linkProxy: SetkaLoaderDisplayLinkProxy?
+    private var timer: Timer?
     private var scrollObserver: SetkaLoaderScrollObserver?
     private var decoder: Task<Void, Never>?
     private var frameIndex = 0
-    private var lastAdvance = 0.0
     private var currentImage: UIImage?
     private var sceneObservers: [NSObjectProtocol] = []
 
@@ -82,24 +81,14 @@ private final class SetkaLoaderFrameSource {
     func remove(_ view: SetkaLoaderImageView) {
         views.remove(view)
         guard views.allObjects.isEmpty else { return }
-        stopLink()
+        stop()
     }
 
     private func start() {
-        if link == nil {
-            let proxy = SetkaLoaderDisplayLinkProxy { [weak self] in
-                self?.tick()
-            }
-            let link = CADisplayLink(target: proxy, selector: #selector(SetkaLoaderDisplayLinkProxy.step))
-            // Native cadence. A 30 fps cap on this link made the rest of the app feel like 30 Hz.
-            link.add(to: .main, forMode: .common)
-            link.isPaused = SetkaScrollMotion.isScrolling || !Self.isAppActive
-            self.link = link
-            linkProxy = proxy
-        }
+        updateTimer()
         if scrollObserver == nil {
             let observer = SetkaLoaderScrollObserver { [weak self] in
-                self?.link?.isPaused = SetkaScrollMotion.isScrolling || !Self.isAppActive
+                self?.updateTimer()
             }
             NotificationCenter.default.addObserver(observer,
                                                    selector: #selector(SetkaLoaderScrollObserver.changed),
@@ -110,11 +99,11 @@ private final class SetkaLoaderFrameSource {
         if sceneObservers.isEmpty {
             let center = NotificationCenter.default
             sceneObservers = [
-                center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.link?.isPaused = true }
+                center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.stopTimer() }
                 },
-                center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.link?.isPaused = SetkaScrollMotion.isScrolling }
+                center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.updateTimer() }
                 }
             ]
         }
@@ -125,10 +114,8 @@ private final class SetkaLoaderFrameSource {
         }
     }
 
-    private func stopLink() {
-        link?.invalidate()
-        link = nil
-        linkProxy = nil
+    private func stop() {
+        stopTimer()
         if let scrollObserver {
             NotificationCenter.default.removeObserver(scrollObserver)
         }
@@ -139,19 +126,27 @@ private final class SetkaLoaderFrameSource {
         sceneObservers = []
     }
 
-    private static var isAppActive: Bool {
-        UIApplication.shared.applicationState == .active
+    private func updateTimer() {
+        guard !SetkaScrollMotion.isScrolling, UIApplication.shared.applicationState == .active else {
+            stopTimer()
+            return
+        }
+        guard timer == nil, !views.allObjects.isEmpty else { return }
+        let timer = Timer(timeInterval: 1.0 / 12.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        timer.tolerance = 0.008
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
     }
 
     private func tick() {
-        if SetkaScrollMotion.isScrolling || !Self.isAppActive {
-            link?.isPaused = true
-            return
-        }
-        let now = CACurrentMediaTime()
-        guard now - lastAdvance >= 1.0 / 12.0 else { return }
         guard let frame = reel.frame(at: frameIndex) else { return }
-        lastAdvance = now
         frameIndex += 1
         let image = UIImage(cgImage: frame)
         currentImage = image
@@ -163,20 +158,6 @@ private final class SetkaLoaderFrameSource {
     private static var videoURL: URL? {
         Bundle.main.url(forResource: "setka_loader_glow", withExtension: "mp4", subdirectory: "Animations")
             ?? Bundle.main.url(forResource: "setka_loader_glow", withExtension: "mp4")
-    }
-}
-
-private final class SetkaLoaderDisplayLinkProxy: NSObject {
-    private let tick: @MainActor () -> Void
-
-    init(tick: @escaping @MainActor () -> Void) {
-        self.tick = tick
-    }
-
-    @objc func step() {
-        MainActor.assumeIsolated {
-            self.tick()
-        }
     }
 }
 
@@ -272,14 +253,12 @@ private enum SetkaLoaderDecoder {
             let green = Int(pixels[offset + 1])
             let blue = Int(pixels[offset + 2])
             let brightest = max(red, green, blue)
-            if brightest < 28 {
-                pixels[offset] = 0
-                pixels[offset + 1] = 0
-                pixels[offset + 2] = 0
-                pixels[offset + 3] = 0
-            } else {
-                pixels[offset + 3] = UInt8(min(255, brightest))
-            }
+            // Attenuate the halo while keeping the bright core and premultiplied RGB.
+            let intensity = max(0, brightest - 28)
+            pixels[offset] = UInt8(red * intensity / 227)
+            pixels[offset + 1] = UInt8(green * intensity / 227)
+            pixels[offset + 2] = UInt8(blue * intensity / 227)
+            pixels[offset + 3] = UInt8(brightest * intensity / 227)
         }
         return context.makeImage() ?? image
     }

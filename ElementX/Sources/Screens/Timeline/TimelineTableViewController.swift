@@ -265,7 +265,7 @@ class TimelineTableViewController: UIViewController {
             .store(in: &cancellables)
         
         paginatePublisher
-            .collect(.byTime(DispatchQueue.main, 0.1))
+            .throttle(for: .milliseconds(100), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in
                 self?.paginateIfNeeded()
             }
@@ -578,11 +578,11 @@ class TimelineTableViewController: UIViewController {
     ///
     /// In the flipped table view, "above the viewport" means a higher index path. The marker is
     /// considered "visible or below" iff its index path ≤ the maximum visible index path.
-    private func updateReadMarkerVisibility() {
+    private func updateReadMarkerVisibility(visibleRows: [IndexPath]? = nil) {
         let isVisible: Bool = {
             guard let readMarkerUniqueID,
                   let readMarkerIndexPath = dataSource?.indexPath(for: readMarkerUniqueID),
-                  let visibleIndexPaths = tableView.indexPathsForVisibleRows,
+                  let visibleIndexPaths = visibleRows ?? tableView.indexPathsForVisibleRows,
                   let maxVisibleIndexPath = visibleIndexPaths.max() else {
                 return false
             }
@@ -636,15 +636,17 @@ extension TimelineTableViewController: UITableViewDelegate {
                 }
                 
                 let now = ProcessInfo.processInfo.systemUptime
+                var visibleRows: [IndexPath]?
                 if !isScrolledToBottom,
                    now - self.lastFloatingDateUpdateAt >= self.scrollUIUpdateInterval {
                     self.lastFloatingDateUpdateAt = now
-                    self.updateFloatingDate()
+                    visibleRows = self.tableView.indexPathsForVisibleRows
+                    self.updateFloatingDate(visibleRows: visibleRows ?? [])
                 }
                 
                 if now - self.lastReadMarkerUpdateAt >= self.scrollUIUpdateInterval {
                     self.lastReadMarkerUpdateAt = now
-                    self.updateReadMarkerVisibility()
+                    self.updateReadMarkerVisibility(visibleRows: visibleRows)
                 }
             }
         }
@@ -730,8 +732,8 @@ extension TimelineTableViewController: UITableViewDelegate {
 extension TimelineTableViewController {
     /// Computes the timestamp for the topmost visible timeline item
     /// and updates the floating date binding.
-    func updateFloatingDate() {
-        guard let date = newestVisibleDate() else {
+    func updateFloatingDate(visibleRows: [IndexPath]) {
+        guard let date = newestVisibleDate(in: visibleRows) else {
             return
         }
         
@@ -776,11 +778,7 @@ extension TimelineTableViewController {
     /// The table view is flipped (unless VoiceOver is running), so the "newest"
     /// visible cell on screen is actually the *last* index path in `indexPathsForVisibleRows`
     /// when the table is flipped, or the *first* when it is not.
-    private func newestVisibleDate() -> Date? {
-        guard let visibleIndexPaths = tableView.indexPathsForVisibleRows,
-              !visibleIndexPaths.isEmpty else {
-            return nil
-        }
+    private func newestVisibleDate(in visibleIndexPaths: [IndexPath]) -> Date? {
         
         // In a flipped table view the last index path is the topmost item on screen;
         // when VoiceOver is active the table is not flipped so the first is topmost.

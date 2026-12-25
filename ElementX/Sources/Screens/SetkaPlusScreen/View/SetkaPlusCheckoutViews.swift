@@ -55,14 +55,6 @@ struct SetkaPlusVoucherCard: View {
             Text(UntranslatedL10n.screenSetkaPlusVoucherTitle)
                 .font(.compound.bodyLGSemibold)
 
-            if let onBuyPromo {
-                Button(action: onBuyPromo) {
-                    Text(UntranslatedL10n.screenSetkaPlusVoucherBuy)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.compound(.primary))
-            }
-
             TextField(UntranslatedL10n.screenSetkaPlusVoucherPlaceholder, text: $voucherCode)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -84,6 +76,17 @@ struct SetkaPlusVoucherCard: View {
             }
             .buttonStyle(.compound(.secondary))
             .disabled(!isEnabled || isBusy || voucherCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if let onBuyPromo {
+                Button(action: onBuyPromo) {
+                    Text(UntranslatedL10n.screenSetkaPlusVoucherBuy)
+                        .font(.compound.bodySM)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.compound.textSecondary)
+                .disabled(isBusy)
+            }
         }
         .padding(.vertical, 4)
     }

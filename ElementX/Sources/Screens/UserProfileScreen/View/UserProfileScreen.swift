@@ -41,7 +41,6 @@ struct UserProfileScreen: View {
     
     // MARK: - Private
     
-    @ViewBuilder
     private var headerSection: some View {
         Section {
             VStack(spacing: 16) {
@@ -52,23 +51,27 @@ struct UserProfileScreen: View {
                                        statusEmojiMxc: context.viewState.setkaStatusEmojiMxcUrl,
                                        subtitle: context.viewState.setkaPresenceText,
                                        detailsText: context.viewState.userID,
-                                       mediaProvider: context.mediaProvider) {
-                    if let userProfile = context.viewState.userProfile {
-                        LoadableAvatarImage(url: userProfile.avatarURL,
-                                            name: userProfile.displayName,
-                                            contentID: userProfile.userID,
-                                            avatarSize: .user(on: .memberDetails),
-                                            mediaProvider: context.mediaProvider) { url in
-                            context.send(viewAction: .displayAvatar(url))
-                        }
-                    } else {
-                        LoadableAvatarImage(url: nil,
-                                            name: nil,
-                                            contentID: context.viewState.userID,
-                                            avatarSize: .user(on: .memberDetails),
-                                            mediaProvider: context.mediaProvider)
-                    }
-                }
+                                       mediaProvider: context.mediaProvider,
+                                       onDetailsTap: {
+                                           context.send(viewAction: .copyProfileValue(context.viewState.userID))
+                                       },
+                                       avatar: {
+                                           if let userProfile = context.viewState.userProfile {
+                                               LoadableAvatarImage(url: userProfile.avatarURL,
+                                                                   name: userProfile.displayName,
+                                                                   contentID: userProfile.userID,
+                                                                   avatarSize: .user(on: .memberDetails),
+                                                                   mediaProvider: context.mediaProvider) { url in
+                                                   context.send(viewAction: .displayAvatar(url))
+                                               }
+                                           } else {
+                                               LoadableAvatarImage(url: nil,
+                                                                   name: nil,
+                                                                   contentID: context.viewState.userID,
+                                                                   avatarSize: .user(on: .memberDetails),
+                                                                   mediaProvider: context.mediaProvider)
+                                           }
+                                       })
                 otherUserFooter
             }
         }

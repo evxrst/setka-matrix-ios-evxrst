@@ -9,6 +9,7 @@ import Compound
 import Mantis
 import PhotosUI
 import SwiftUI
+import UIKit
 
 struct SetkaProfileScreenView: View {
     @ObservedObject var context: SetkaProfileScreenViewModel.Context
@@ -18,6 +19,7 @@ struct SetkaProfileScreenView: View {
     @State private var backgroundPickerItem: PhotosPickerItem?
     @State private var avatarPickerItem: PhotosPickerItem?
     @State private var avatarCropImage: UIImage?
+    @State private var copyNotice: String?
 
     var body: some View {
         Group {
@@ -220,9 +222,15 @@ struct SetkaProfileScreenView: View {
                                        backgroundMxc: context.viewState.profile?.backgroundMxc,
                                        badgeEmojiMxc: context.viewState.profile?.badgeEmojiMxc,
                                        statusEmojiMxc: context.viewState.profile?.statusEmojiMxc,
-                                       mediaProvider: mediaProvider) {
-                    profileAvatar(size: .user(on: .memberDetails))
-                }
+                                       subtitle: context.viewState.presenceText,
+                                       detailsText: context.viewState.userID,
+                                       mediaProvider: mediaProvider,
+                                       onBadgeTap: context.viewState.isOwnUser ? { context.send(viewAction: .openEmojiPicker(.badge)) } : nil,
+                                       onStatusTap: context.viewState.isOwnUser ? { context.send(viewAction: .openEmojiPicker(.status)) } : nil,
+                                       onDetailsTap: copyUsername,
+                                       avatar: {
+                                           profileAvatar(size: .user(on: .memberDetails))
+                                       })
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -234,13 +242,6 @@ struct SetkaProfileScreenView: View {
                                 context.send(viewAction: .edit)
                             })
                 }
-            }
-
-            Section("Аккаунт") {
-                Text(context.viewState.userID)
-                    .font(.compound.bodyMD)
-                    .foregroundColor(.compound.textSecondary)
-                    .textSelection(.enabled)
             }
 
             if let profile = context.viewState.profile {
@@ -264,21 +265,21 @@ struct SetkaProfileScreenView: View {
                             .font(.compound.bodyMD)
                     }
                 }
-
-                if let presenceText = context.viewState.presenceText {
-                    Section("Статус") {
-                        HStack {
-                            Circle()
-                                .fill(presenceText == "В сети" ? Color.green : Color.gray)
-                                .frame(width: 10, height: 10)
-                            Text(presenceText)
-                                .font(.compound.bodyMD)
-                        }
-                    }
-                }
             }
         }
         .compoundList()
+        .overlay(alignment: .bottom) {
+            if let copyNotice {
+                Text(copyNotice)
+                    .font(.compound.bodySMSemibold)
+                    .foregroundStyle(Color.compound.textOnSolidPrimary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.compound.bgActionPrimaryRest, in: Capsule())
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+            }
+        }
         .scrollContentBackground(.hidden)
         .background {
             SetkaProfilePageWallpaper(backgroundMxc: context.viewState.profile?.backgroundMxc,
@@ -305,6 +306,25 @@ struct SetkaProfileScreenView: View {
                                 contentID: context.viewState.userID,
                                 avatarSize: size,
                                 mediaProvider: mediaProvider)
+        }
+    }
+
+    private func copyUsername() {
+        let userID = context.viewState.userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !userID.isEmpty else { return }
+        UIPasteboard.general.string = userID
+        withAnimation(.easeOut(duration: 0.2)) {
+            copyNotice = L10n.commonCopiedToClipboard
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if copyNotice == L10n.commonCopiedToClipboard {
+                        copyNotice = nil
+                    }
+                }
+            }
         }
     }
 

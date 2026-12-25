@@ -458,14 +458,16 @@ final class SetkaNativeCallSession: ObservableObject {
         if join, ring, liveKitRoom?.remoteParticipants.isEmpty != false,
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let eventID = json["event_id"] as? String {
-            await sendRing(memberEventID: eventID)
+            await sendCallAlert(memberEventID: eventID)
         }
         return true
     }
 
-    private func sendRing(memberEventID: String) async {
+    private func sendCallAlert(memberEventID: String) async {
+        // Only a 1:1 uses `ring`, which the notification extension hands to CallKit.
+        // A group stays `notification`, so it remains a normal "video chat started" push.
         let content: [String: Any] = [
-            "notification_type": "ring",
+            "notification_type": isDirect ? "ring" : "notification",
             "sender_ts": Int(Date().timeIntervalSince1970 * 1000),
             "lifetime": 30000,
             "m.mentions": ["room": true, "user_ids": [String]()],

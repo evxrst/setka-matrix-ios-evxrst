@@ -235,6 +235,41 @@ private struct SetkaCustomizationSubpageView: View {
     @ViewBuilder
     private var chatColorsSections: some View {
         Section {
+            SetkaOutgoingBubblePreview(fromHex: context.viewState.outgoingBubbleColorHex,
+                                       toHex: context.viewState.outgoingBubbleGradientToColorHex,
+                                       radius: CGFloat(context.viewState.bubbleRadius))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(SetkaOutgoingBubblePreset.all) { preset in
+                        Button {
+                            context.send(viewAction: .updateColor(.outgoingBubble, preset.from))
+                            context.send(viewAction: .updateColor(.outgoingBubbleGradientTo, preset.to))
+                        } label: {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(LinearGradient(colors: [preset.fromColor, preset.toColor],
+                                                     startPoint: .topLeading,
+                                                     endPoint: .bottomTrailing))
+                                .frame(width: 44, height: 44)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(.white.opacity(0.45), lineWidth: 1)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(preset.title)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text("Свои сообщения")
+                .compoundListSectionHeader()
+        } footer: {
+            Text("Превью обновляется сразу. Цвет применяется к вашим пузырям в чатах.")
+                .compoundListSectionFooter()
+        }
+
+        Section {
             colorRow(title: UntranslatedL10n.screenSetkaCustomizationHeaderBackground, target: .topBarBackground, hex: context.viewState.topBarBackgroundColorHex)
             colorRow(title: UntranslatedL10n.screenSetkaCustomizationHeaderText, target: .topBarText, hex: context.viewState.topBarTextColorHex)
             colorRow(title: UntranslatedL10n.screenSetkaCustomizationComposer, target: .composerBackground, hex: context.viewState.composerBackgroundColorHex)
@@ -553,6 +588,75 @@ private struct SetkaAccentColorPaletteRow: View {
                 }
             }
             .contentShape(Circle())
+    }
+}
+
+// MARK: - Outgoing bubble preview
+
+private struct SetkaOutgoingBubblePreset: Identifiable {
+    let title: String
+    let from: String
+    let to: String
+
+    var id: String {
+        from + to
+    }
+
+    var fromColor: Color {
+        SetkaCustomization.parseColor(from) ?? .blue
+    }
+
+    var toColor: Color {
+        SetkaCustomization.parseColor(to) ?? fromColor
+    }
+
+    static let all: [SetkaOutgoingBubblePreset] = [
+        .init(title: "Синий", from: "#2AABEE", to: "#229ED9"),
+        .init(title: "Зелёный", from: "#5FD068", to: "#2E8B57"),
+        .init(title: "Закат", from: "#FF7A59", to: "#C2418A"),
+        .init(title: "Фиолетовый", from: "#7C5CFF", to: "#4C6FFF"),
+        .init(title: "Ночь", from: "#1C1C1E", to: "#3A3A3C")
+    ]
+}
+
+private struct SetkaOutgoingBubblePreview: View {
+    let fromHex: String
+    let toHex: String
+    let radius: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            bubble("Привет! Как дела?", outgoing: false)
+            HStack(spacing: 0) {
+                Spacer(minLength: 36)
+                bubble("Отлично, смотри какой цвет", outgoing: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func bubble(_ text: String, outgoing: Bool) -> some View {
+        Text(text)
+            .font(.compound.bodyMD)
+            .foregroundStyle(outgoing ? Color.white : Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background { fill(outgoing: outgoing) }
+    }
+
+    @ViewBuilder
+    private func fill(outgoing: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if outgoing, let from = SetkaCustomization.parseColor(fromHex) {
+            let to = SetkaCustomization.parseColor(toHex) ?? from
+            shape.fill(LinearGradient(colors: [from, to], startPoint: .topLeading, endPoint: .bottomTrailing))
+        } else if outgoing {
+            shape.fill(Color.compound._bgBubbleOutgoing)
+        } else {
+            shape.fill(Color.compound._bgBubbleIncoming)
+        }
     }
 }
 

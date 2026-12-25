@@ -1223,13 +1223,6 @@ extension PreviewTests {
     }
 
     @Test
-    func setkaIncomingCallScreen() async throws {
-        for (index, preview) in SetkaIncomingCallScreen_Previews._allPreviews.enumerated() {
-            try await assertSnapshots(matching: preview, step: index)
-        }
-    }
-
-    @Test
     func setkaLaunchSplashView() async throws {
         for (index, preview) in SetkaLaunchSplashView_Previews._allPreviews.enumerated() {
             try await assertSnapshots(matching: preview, step: index)

@@ -48,7 +48,6 @@ struct RoomMemberDetailsScreen: View {
     
     // MARK: - Private
     
-    @ViewBuilder
     private var headerSection: some View {
         Section {
             VStack(spacing: 16) {
@@ -59,23 +58,27 @@ struct RoomMemberDetailsScreen: View {
                                        statusEmojiMxc: context.viewState.setkaStatusEmojiMxcUrl,
                                        subtitle: context.viewState.setkaPresenceText,
                                        detailsText: context.viewState.userID,
-                                       mediaProvider: context.mediaProvider) {
-                    if let memberDetails = context.viewState.memberDetails {
-                        LoadableAvatarImage(url: memberDetails.avatarURL,
-                                            name: memberDetails.name,
-                                            contentID: memberDetails.id,
-                                            avatarSize: .user(on: .memberDetails),
-                                            mediaProvider: context.mediaProvider) { url in
-                            context.send(viewAction: .displayAvatar(url))
-                        }
-                    } else {
-                        LoadableAvatarImage(url: nil,
-                                            name: nil,
-                                            contentID: context.viewState.userID,
-                                            avatarSize: .user(on: .memberDetails),
-                                            mediaProvider: context.mediaProvider)
-                    }
-                }
+                                       mediaProvider: context.mediaProvider,
+                                       onDetailsTap: {
+                                           context.send(viewAction: .copyProfileValue(context.viewState.userID))
+                                       },
+                                       avatar: {
+                                           if let memberDetails = context.viewState.memberDetails {
+                                               LoadableAvatarImage(url: memberDetails.avatarURL,
+                                                                   name: memberDetails.name,
+                                                                   contentID: memberDetails.id,
+                                                                   avatarSize: .user(on: .memberDetails),
+                                                                   mediaProvider: context.mediaProvider) { url in
+                                                   context.send(viewAction: .displayAvatar(url))
+                                               }
+                                           } else {
+                                               LoadableAvatarImage(url: nil,
+                                                                   name: nil,
+                                                                   contentID: context.viewState.userID,
+                                                                   avatarSize: .user(on: .memberDetails),
+                                                                   mediaProvider: context.mediaProvider)
+                                           }
+                                       })
                 
                 if context.viewState.showVerifiedBadge {
                     BadgeLabel(title: L10n.commonVerified,

@@ -699,10 +699,6 @@ extension AccessibilityTests {
         try await performAccessibilityAudit(named: "SetkaHoloChrome_Previews")
     }
 
-    func testSetkaIncomingCallScreen() async throws {
-        try await performAccessibilityAudit(named: "SetkaIncomingCallScreen_Previews")
-    }
-
     func testSetkaLaunchSplashView() async throws {
         try await performAccessibilityAudit(named: "SetkaLaunchSplashView_Previews")
     }

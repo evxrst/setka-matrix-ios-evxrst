@@ -63,6 +63,7 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
     private let setkaSharedPackPreviewModel: SetkaSharedPackPreviewModel
     private let setkaRoomUIState: SetkaRoomUIState
     private let clientProxy: ClientProxyProtocol
+    private let roomProxy: JoinedRoomProxyProtocol
     private let roomID: String
     
     private var cancellables = Set<AnyCancellable>()
@@ -120,6 +121,7 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
         setkaSharedPackPreviewModel = SetkaSharedPackPreviewModel(setkaAPIService: apiService)
         setkaRoomUIState = SetkaRoomUIState()
         clientProxy = parameters.userSession.clientProxy
+        roomProxy = parameters.roomProxy
         roomID = parameters.roomProxy.id
     }
 
@@ -167,7 +169,7 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
                     actionsSubject.send(.presentMediaUploadPreviewScreen(mediaURLs: mediaURLs,
                                                                          caption: composerViewModel.context.plainComposerText))
                 case .displaySenderDetails(userID: let userID):
-                    actionsSubject.send(.presentRoomMemberDetails(userID: userID))
+                    presentSenderDetails(userID: userID)
                 case .displayMessageForwarding(let forwardingItem):
                     actionsSubject.send(.presentMessageForwarding(forwardingItem: forwardingItem))
                 case .displayLocation(let location):
@@ -246,6 +248,15 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
         // the room won't be be able to propagate the information to the composer.
         composerViewModel.start()
     }
+
+    /// DM partner taps open the room profile. Group members keep the member sheet.
+    private func presentSenderDetails(userID: String) {
+        if roomProxy.infoPublisher.value.isDM {
+            actionsSubject.send(.presentRoomDetails)
+        } else {
+            actionsSubject.send(.presentRoomMemberDetails(userID: userID))
+        }
+    }
     
     func focusOnEvent(_ focussedEvent: FocusEvent) {
         let eventID = focussedEvent.eventID
@@ -296,14 +307,14 @@ final class RoomScreenCoordinator: CoordinatorProtocol {
                                   setkaRoomUIState: setkaRoomUIState,
                                   setkaComposerService: setkaComposerService,
                                   clientProxy: clientProxy) { [timelineViewModel] videoURL in
-            Task { await timelineViewModel.sendSetkaVideoNote(at: videoURL) }
-        }
-        .environment(\.setkaSharedPackImportHandler) { [setkaSharedPackPreviewModel] token in
-            setkaSharedPackPreviewModel.present(token: token)
-        }
-        .environment(\.setkaSharedPackPreviewHandler) { [setkaSharedPackPreviewModel] token in
-            setkaSharedPackPreviewModel.present(token: token)
-        })
+                Task { await timelineViewModel.sendSetkaVideoNote(at: videoURL) }
+            }
+            .environment(\.setkaSharedPackImportHandler) { [setkaSharedPackPreviewModel] token in
+                setkaSharedPackPreviewModel.present(token: token)
+            }
+            .environment(\.setkaSharedPackPreviewHandler) { [setkaSharedPackPreviewModel] token in
+                setkaSharedPackPreviewModel.present(token: token)
+            })
     }
 }
 

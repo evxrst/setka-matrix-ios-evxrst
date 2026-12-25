@@ -13,7 +13,7 @@ struct SetkaGalleryTimelineView: View {
     @Environment(\.timelineContext) private var context
     let timelineItem: GalleryRoomTimelineItem
 
-    private static let spacing: CGFloat = 2
+    private static let spacing: CGFloat = 1
     private static let maxTiles = 10
 
     private var attachments: [SetkaGalleryAttachment] {
@@ -33,15 +33,19 @@ struct SetkaGalleryTimelineView: View {
             VStack(alignment: .leading, spacing: 8) {
                 grid
                 if let caption = timelineItem.content.caption, !caption.isEmpty {
-                    if let formatted = timelineItem.content.formattedCaption {
-                        FormattedBodyText(attributedString: formatted,
-                                          trailingReservedSize: timelineItem.trailingReservedSize,
-                                          boostFontSize: timelineItem.shouldBoost)
-                    } else {
-                        FormattedBodyText(text: caption,
-                                          trailingReservedSize: timelineItem.trailingReservedSize,
-                                          boostFontSize: timelineItem.shouldBoost)
+                    Group {
+                        if let formatted = timelineItem.content.formattedCaption {
+                            FormattedBodyText(attributedString: formatted,
+                                              trailingReservedSize: timelineItem.trailingReservedSize,
+                                              boostFontSize: timelineItem.shouldBoost)
+                        } else {
+                            FormattedBodyText(text: caption,
+                                              trailingReservedSize: timelineItem.trailingReservedSize,
+                                              boostFontSize: timelineItem.shouldBoost)
+                        }
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 6)
                 }
             }
             .frame(width: columnWidth, alignment: .leading)
@@ -49,18 +53,75 @@ struct SetkaGalleryTimelineView: View {
     }
 
     private var grid: some View {
-        let rows = Self.rows(for: visibleCount)
-        return VStack(spacing: Self.spacing) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, indices in
-                row(indices)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // The bubble clips the shared outer mask. Tiles stay flush inside it.
+        mosaic
     }
 
-    private func row(_ indices: [Int]) -> some View {
-        let height = rowHeight(tileCount: indices.count)
-        return HStack(spacing: Self.spacing) {
+    @ViewBuilder
+    private var mosaic: some View {
+        let gap = Self.spacing
+        switch visibleCount {
+        case 0:
+            EmptyView()
+        case 1:
+            tile(at: 0)
+                .frame(height: singleTileHeight)
+        case 2:
+            equalRow([0, 1], height: columnWidth * 0.62, gap: gap)
+        case 3:
+            HStack(spacing: gap) {
+                tile(at: 0)
+                VStack(spacing: gap) {
+                    tile(at: 1)
+                    tile(at: 2)
+                }
+                .frame(width: columnWidth * 0.38)
+            }
+            .frame(height: columnWidth * 0.72)
+        case 4:
+            VStack(spacing: gap) {
+                equalRow([0, 1], height: columnWidth * 0.42, gap: gap)
+                equalRow([2, 3], height: columnWidth * 0.42, gap: gap)
+            }
+        case 5:
+            VStack(spacing: gap) {
+                equalRow([0, 1], height: columnWidth * 0.4, gap: gap)
+                equalRow([2, 3, 4], height: columnWidth * 0.3, gap: gap)
+            }
+        case 6:
+            VStack(spacing: gap) {
+                equalRow([0, 1, 2], height: columnWidth * 0.32, gap: gap)
+                equalRow([3, 4, 5], height: columnWidth * 0.32, gap: gap)
+            }
+        case 7:
+            VStack(spacing: gap) {
+                equalRow([0, 1], height: columnWidth * 0.36, gap: gap)
+                equalRow([2, 3, 4], height: columnWidth * 0.28, gap: gap)
+                equalRow([5, 6], height: columnWidth * 0.28, gap: gap)
+            }
+        case 8:
+            VStack(spacing: gap) {
+                equalRow([0, 1, 2], height: columnWidth * 0.3, gap: gap)
+                equalRow([3, 4, 5], height: columnWidth * 0.3, gap: gap)
+                equalRow([6, 7], height: columnWidth * 0.3, gap: gap)
+            }
+        case 9:
+            VStack(spacing: gap) {
+                equalRow([0, 1, 2], height: columnWidth * 0.3, gap: gap)
+                equalRow([3, 4, 5], height: columnWidth * 0.3, gap: gap)
+                equalRow([6, 7, 8], height: columnWidth * 0.3, gap: gap)
+            }
+        default:
+            VStack(spacing: gap) {
+                equalRow([0, 1, 2], height: columnWidth * 0.28, gap: gap)
+                equalRow([3, 4, 5], height: columnWidth * 0.28, gap: gap)
+                equalRow([6, 7, 8, 9], height: columnWidth * 0.24, gap: gap)
+            }
+        }
+    }
+
+    private func equalRow(_ indices: [Int], height: CGFloat, gap: CGFloat) -> some View {
+        HStack(spacing: gap) {
             ForEach(indices, id: \.self) { index in
                 tile(at: index)
                     .frame(maxWidth: .infinity)
@@ -68,19 +129,6 @@ struct SetkaGalleryTimelineView: View {
             }
         }
         .frame(height: height)
-    }
-
-    private func rowHeight(tileCount: Int) -> CGFloat {
-        if visibleCount == 1 {
-            return singleTileHeight
-        }
-        if visibleCount == 2 {
-            return 168
-        }
-        if tileCount == 1 {
-            return 220
-        }
-        return tileCount >= 4 ? 72 : 96
     }
 
     private var singleTileHeight: CGFloat {
@@ -191,21 +239,5 @@ struct SetkaGalleryTimelineView: View {
     private func durationText(_ duration: TimeInterval) -> String {
         let total = Int(duration.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
-    }
-
-    /// One bubble: a large first tile, then the rest in strips, with a 2 pt gap between them.
-    private static func rows(for count: Int) -> [[Int]] {
-        switch count {
-        case 1: return [[0]]
-        case 2: return [[0, 1]]
-        case 3: return [[0], [1, 2]]
-        case 4: return [[0], [1, 2, 3]]
-        case 5: return [[0], [1, 2, 3, 4]]
-        case 6: return [[0], [1, 2, 3], [4, 5]]
-        case 7: return [[0], [1, 2, 3], [4, 5, 6]]
-        case 8: return [[0], [1, 2, 3], [4, 5, 6, 7]]
-        case 9: return [[0], [1, 2, 3], [4, 5, 6], [7, 8]]
-        default: return [[0], [1, 2, 3], [4, 5, 6], [7, 8, 9]]
-        }
     }
 }

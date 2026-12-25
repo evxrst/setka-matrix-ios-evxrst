@@ -190,6 +190,10 @@ final class SetkaProfileScreenViewModel: StateStoreViewModel<SetkaProfileScreenV
 
         state.isLoading = false
 
+        if isOwnUser {
+            await loadPlusAndEmojiPacks()
+        }
+
         let profileResult = await setkaAPIService.getSetkaProfile(for: userID, isOwnUser: isOwnUser)
         switch profileResult {
         case .success(let profile):

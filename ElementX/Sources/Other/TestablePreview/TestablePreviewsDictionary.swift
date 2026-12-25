@@ -182,7 +182,6 @@ enum TestablePreviewsDictionary {
         "SetkaCustomizationScreenView_Previews" : SetkaCustomizationScreenView_Previews.self,
         "SetkaFeedScreen_Previews" : SetkaFeedScreen_Previews.self,
         "SetkaHoloChrome_Previews" : SetkaHoloChrome_Previews.self,
-        "SetkaIncomingCallScreen_Previews" : SetkaIncomingCallScreen_Previews.self,
         "SetkaLaunchSplashView_Previews" : SetkaLaunchSplashView_Previews.self,
         "SetkaLoadingView_Previews" : SetkaLoadingView_Previews.self,
         "SetkaStorageScreenView_Previews" : SetkaStorageScreenView_Previews.self,

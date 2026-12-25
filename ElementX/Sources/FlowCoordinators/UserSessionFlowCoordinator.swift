@@ -806,14 +806,16 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     // MARK: - Calls
     
     private var presentedIncomingCallRoomID: String?
+    private var presentedIncomingCallName = ""
+    private var presentedIncomingCallIsVoice = false
     private var incomingCallEvaluationTask: Task<Void, Never>?
     private var incomingCallRoomInfoCancellable: AnyCancellable?
     /// Calls that must not ring in-app: declined ones and those already running at launch. Cleared once the call ends.
     private var silencedCallRoomIDs = Set<String>()
     private var lastCallKitIncomingRoomID: String?
     private var incomingCallObservationStartDate = Date.now
-    /// Calls seen this soon after launch were already running (or are ringing via CallKit), so they never pop up.
-    private let preexistingCallGracePeriod: TimeInterval = 10
+    /// The first loaded room list may already contain a call. Those must not ring again.
+    private var didSeedExistingCalls = false
     
     private func observeIncomingCalls() {
         incomingCallObservationStartDate = .now
@@ -825,6 +827,13 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                 self?.evaluateIncomingCalls(rooms: rooms,
                                             ongoingCallRoomID: ongoingCallRoomID,
                                             callKitIncomingRoomID: callKitIncomingRoomID)
+            }
+            .store(in: &cancellables)
+        
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.handOffIncomingCallToSystem()
             }
             .store(in: &cancellables)
     }
@@ -867,30 +876,9 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
             
             for summary in candidates {
                 guard !Task.isCancelled else { return }
-                
-                guard case let .joined(roomProxy) = await self.userSession.clientProxy.roomForIdentifier(summary.id) else {
-                    continue
+                if await self.presentIncomingCandidate(summary) {
+                    return
                 }
-                
-                roomProxy.subscribeToRoomInfoUpdates()
-                let info = roomProxy.infoPublisher.value
-                let ownUserID = self.userSession.clientProxy.userID
-                
-                guard info.hasRoomCall, !info.activeRoomCallParticipants.contains(ownUserID) else {
-                    continue
-                }
-
-                let reported = self.flowParameters.elementCallService.reportIncomingDirectCall(roomID: summary.id,
-                                                                                               roomDisplayName: summary.name,
-                                                                                               isVoiceCall: summary.activeCallIntent == .audio)
-                if !reported {
-                    await MainActor.run {
-                        self.presentIncomingCallScreen(summary: summary,
-                                                       roomProxy: roomProxy,
-                                                       isVoiceCall: summary.activeCallIntent == .audio)
-                    }
-                }
-                return
             }
         }
     }
@@ -898,8 +886,12 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
     private func updateSilencedCalls(rooms: [RoomSummary], callKitIncomingRoomID: String?) {
         let roomsWithCalls = Set(rooms.lazy.filter(\.hasOngoingCall).map(\.id))
         silencedCallRoomIDs.formIntersection(roomsWithCalls)
-        if Date.now.timeIntervalSince(incomingCallObservationStartDate) < preexistingCallGracePeriod {
-            silencedCallRoomIDs.formUnion(roomsWithCalls)
+        if !didSeedExistingCalls {
+            let listHasLoaded = !rooms.isEmpty || Date.now.timeIntervalSince(incomingCallObservationStartDate) > 8
+            if listHasLoaded {
+                didSeedExistingCalls = true
+                silencedCallRoomIDs.formUnion(roomsWithCalls)
+            }
         }
         // Declining in CallKit leaves the call running for the caller; don't follow up with the in-app screen.
         if let lastCallKitIncomingRoomID, lastCallKitIncomingRoomID != callKitIncomingRoomID {
@@ -908,13 +900,49 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         lastCallKitIncomingRoomID = callKitIncomingRoomID
     }
     
+    /// In the foreground the banner rings. In the background CallKit shows the system screen.
+    private func presentIncomingCandidate(_ summary: RoomSummary) async -> Bool {
+        guard case let .joined(roomProxy) = await userSession.clientProxy.roomForIdentifier(summary.id) else {
+            return false
+        }
+        
+        roomProxy.subscribeToRoomInfoUpdates()
+        let info = roomProxy.infoPublisher.value
+        let ownUserID = userSession.clientProxy.userID
+        guard info.hasRoomCall, !info.activeRoomCallParticipants.contains(ownUserID) else {
+            return false
+        }
+        
+        let isVoiceCall = summary.activeCallIntent == .audio
+        let inForeground = await MainActor.run { UIApplication.shared.applicationState == .active }
+        if inForeground {
+            await MainActor.run {
+                presentIncomingCallScreen(summary: summary, roomProxy: roomProxy, isVoiceCall: isVoiceCall)
+            }
+            return true
+        }
+        
+        let reported = flowParameters.elementCallService.reportIncomingDirectCall(roomID: summary.id,
+                                                                                  roomDisplayName: summary.name,
+                                                                                  isVoiceCall: isVoiceCall)
+        if !reported {
+            await MainActor.run {
+                presentIncomingCallScreen(summary: summary, roomProxy: roomProxy, isVoiceCall: isVoiceCall)
+            }
+        }
+        return true
+    }
+    
     private func presentIncomingCallScreen(summary: RoomSummary,
                                            roomProxy: JoinedRoomProxyProtocol,
                                            isVoiceCall: Bool) {
         guard presentedIncomingCallRoomID == nil else { return }
         guard navigationTabCoordinator.fullScreenCoverCoordinator == nil else { return }
+        guard navigationTabCoordinator.overlayCoordinator == nil else { return }
         
         presentedIncomingCallRoomID = summary.id
+        presentedIncomingCallName = summary.name
+        presentedIncomingCallIsVoice = isVoiceCall
         MXLog.info("Presenting in-app incoming call UI for room \(summary.id)")
         
         let coordinator = SetkaIncomingCallCoordinator(parameters: .init(roomID: summary.id,
@@ -947,7 +975,7 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
                 }
             }
         
-        navigationTabCoordinator.setFullScreenCoverCoordinator(coordinator) { [weak self] in
+        navigationTabCoordinator.setOverlayCoordinator(coordinator, presentationMode: .fullScreen) { [weak self] in
             guard let self else { return }
             // Still set here only when the user dismissed the cover themselves, which counts as declining.
             if let presentedIncomingCallRoomID {
@@ -958,11 +986,22 @@ class UserSessionFlowCoordinator: FlowCoordinatorProtocol {
         }
     }
     
+    /// Locking the phone while the banner is up should become the system call screen.
+    private func handOffIncomingCallToSystem() {
+        guard let roomID = presentedIncomingCallRoomID else { return }
+        let reported = flowParameters.elementCallService.reportIncomingDirectCall(roomID: roomID,
+                                                                                  roomDisplayName: presentedIncomingCallName,
+                                                                                  isVoiceCall: presentedIncomingCallIsVoice)
+        if reported {
+            dismissIncomingCallScreen()
+        }
+    }
+    
     private func dismissIncomingCallScreen() {
         incomingCallRoomInfoCancellable = nil
         presentedIncomingCallRoomID = nil
-        if navigationTabCoordinator.fullScreenCoverCoordinator is SetkaIncomingCallCoordinator {
-            navigationTabCoordinator.setFullScreenCoverCoordinator(nil)
+        if navigationTabCoordinator.overlayCoordinator is SetkaIncomingCallCoordinator {
+            navigationTabCoordinator.setOverlayCoordinator(nil)
         }
     }
     

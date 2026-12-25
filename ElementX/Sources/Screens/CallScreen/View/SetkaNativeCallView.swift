@@ -15,7 +15,6 @@ struct SetkaNativeCallView: View {
     let onDismiss: () -> Void
 
     @Environment(\.setkaCustomization) private var setkaCustomization
-    @State private var pulse = false
     @State private var expandedMounted = true
     @State private var backdropMounted = true
     @State private var pillMounted = false
@@ -418,12 +417,9 @@ struct SetkaNativeCallView: View {
             Spacer()
             ZStack {
                 if waitingForPeer, step == .full {
-                    Circle()
-                        .fill(.white.opacity(0.18))
+                    SetkaWaitingPulseLottie()
                         .frame(width: 168, height: 168)
-                        .scaleEffect(pulse ? 1.22 : 1)
-                        .animation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true), value: pulse)
-                        .onAppear { pulse = true }
+                        .allowsHitTesting(false)
                 }
                 ZStack {
                     if avatarHome.width <= 1 {

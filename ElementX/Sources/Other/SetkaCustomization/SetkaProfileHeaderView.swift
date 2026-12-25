@@ -166,14 +166,7 @@ struct SetkaProfileHeaderView<Avatar: View>: View {
                 }
                 
                 if let detailsText, !detailsText.isEmpty {
-                    Text(detailsText)
-                        .font(.compound.bodySM)
-                        .foregroundColor(secondaryTextColor)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-                        .onTapGesture {
-                            onDetailsTap?()
-                        }
+                    detailsLabel(detailsText)
                 }
             }
             .padding(.vertical, 24)
@@ -186,6 +179,24 @@ struct SetkaProfileHeaderView<Avatar: View>: View {
 
     private var bannerHeight: CGFloat {
         248
+    }
+
+    @ViewBuilder
+    private func detailsLabel(_ text: String) -> some View {
+        let label = Text(text)
+            .font(.compound.bodySM)
+            .foregroundColor(secondaryTextColor)
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
+        if let onDetailsTap {
+            Button(action: onDetailsTap) {
+                label
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(L10n.actionCopy)
+        } else {
+            label
+        }
     }
 
     private var backgroundLayer: some View {

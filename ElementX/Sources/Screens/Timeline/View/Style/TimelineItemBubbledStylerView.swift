@@ -655,6 +655,9 @@ private extension EventBasedTimelineItemProtocol {
         // In case a reply detail or a thread decorator is present we render the color and the padding
         case is ImageRoomTimelineItem, is VideoRoomTimelineItem:
             return properties.replyDetails != nil || properties.isThreaded || hasMediaCaption ? defaultInsets : .zero
+        case is GalleryRoomTimelineItem:
+            // Photos sit flush in one rounded mask. Padding here painted the thick white frame.
+            return hasGalleryCaption ? EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0) : .zero
         case let locationTimelineItem as LocationRoomTimelineItem:
             return locationTimelineItem.content.geoURI == nil ||
                 properties.replyDetails != nil ||

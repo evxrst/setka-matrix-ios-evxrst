@@ -189,6 +189,17 @@ class NotificationHandler {
             return .shouldDisplay
         }
         
+        // A fresh 1:1 ring must reach CallKit even when the membership event has not
+        // synced into this process yet. Waiting here is what left only a normal push.
+        let eventDate = Date(timeIntervalSince1970: TimeInterval(timestamp) / 1000)
+        if abs(eventDate.timeIntervalSinceNow) < 45 {
+            return await deliverCallKitRing(rtcNotifyEventID: rtcNotifyEventID,
+                                            expirationTimestamp: expirationTimestamp,
+                                            roomID: roomID,
+                                            roomDisplayName: roomDisplayName,
+                                            callIntent: callIntent)
+        }
+        
         // Check to see if a call is still ongoing
         if let room = userSession.roomForIdentifier(roomID) { // Try to get call details from the room info
             if !room.hasActiveRoomCall() { // If I don't have an active call wait a bit and make sure
@@ -228,6 +239,18 @@ class NotificationHandler {
             }
         }
         
+        return await deliverCallKitRing(rtcNotifyEventID: rtcNotifyEventID,
+                                        expirationTimestamp: expirationTimestamp,
+                                        roomID: roomID,
+                                        roomDisplayName: roomDisplayName,
+                                        callIntent: callIntent)
+    }
+    
+    private func deliverCallKitRing(rtcNotifyEventID: String,
+                                    expirationTimestamp: Timestamp,
+                                    roomID: String,
+                                    roomDisplayName: String,
+                                    callIntent: RtcCallIntent?) async -> NotificationProcessingResult {
         let expirationDate = Date(timeIntervalSince1970: TimeInterval(expirationTimestamp / 1000))
         let payload = [ElementCallServiceNotificationKey.roomID.rawValue: roomID,
                        ElementCallServiceNotificationKey.roomDisplayName.rawValue: roomDisplayName,

@@ -216,6 +216,12 @@ struct RoomDetailsScreen: View {
                                        endPoint: .bottom)
                             .opacity(1 - progress)
                     }
+                    .overlay(alignment: .bottomTrailing) {
+                        // Status emoji stays on the photo corner while the header collapses.
+                        statusEmojiBadge
+                            .padding(.trailing, 8)
+                            .padding(.bottom, 8 + (1 - progress) * 56)
+                    }
                     .padding(.top, avatarTop)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .onTapGesture {
@@ -227,13 +233,13 @@ struct RoomDetailsScreen: View {
                     .padding(.bottom, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .opacity(progress)
-                    .allowsHitTesting(false)
+                    .allowsHitTesting(progress > 0.4)
                 profileNameBlock(centered: false)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 20)
                     .opacity(1 - progress)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .allowsHitTesting(false)
+                    .allowsHitTesting(progress < 0.6)
             }
         }
     }
@@ -273,17 +279,59 @@ struct RoomDetailsScreen: View {
 
     private func profileNameBlock(centered: Bool) -> some View {
         VStack(alignment: centered ? .center : .leading, spacing: 2) {
-            Text(profileDisplayName)
-                .font(.compound.headingLGBold)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-            Text(profileSubtitle)
-                .font(.compound.bodyMD)
-                .foregroundStyle(.white.opacity(0.84))
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                Text(profileDisplayName)
+                    .font(.compound.headingLGBold)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let url = badgeEmojiURL {
+                    LoadableImage(url: url, mediaProvider: context.mediaProvider) {
+                        Color.clear
+                    }
+                    .frame(width: 22, height: 22)
+                }
+            }
+            Button {
+                guard let userID = context.viewState.dmRecipientInfo?.member.id else { return }
+                context.send(viewAction: .copyProfileValue(userID))
+            } label: {
+                Text(profileSubtitle)
+                    .font(.compound.bodyMD)
+                    .foregroundStyle(.white.opacity(0.84))
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .disabled(context.viewState.dmRecipientInfo == nil)
         }
         .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         .padding(.horizontal, centered ? 20 : 0)
+    }
+
+    private var badgeEmojiURL: URL? {
+        mxcURL(context.viewState.setkaRecipientProfile?.badgeEmojiMxc)
+    }
+
+    private var statusEmojiURL: URL? {
+        mxcURL(context.viewState.setkaRecipientProfile?.statusEmojiMxc)
+    }
+
+    private func mxcURL(_ raw: String?) -> URL? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        return URL(string: raw)
+    }
+
+    @ViewBuilder
+    private var statusEmojiBadge: some View {
+        if let url = statusEmojiURL {
+            LoadableImage(url: url, mediaProvider: context.mediaProvider) {
+                Color.clear
+            }
+            .frame(width: 28, height: 28)
+            .background(Color.white, in: Circle())
+            .overlay {
+                Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5)
+            }
+        }
     }
 
     private var bannerURL: URL? {
@@ -522,7 +570,6 @@ struct RoomDetailsScreen: View {
             Form {
                 topicSection
                 if context.viewState.dmRecipientInfo != nil {
-                    profileSection
                     inviteToNewRoomSection
                 } else {
                     peopleSection
@@ -724,27 +771,6 @@ struct RoomDetailsScreen: View {
                     kind: .navigationLink {
                         context.send(viewAction: .processTapInvite)
                     })
-        }
-    }
-    
-    private var profileSection: some View {
-        Section {
-            if context.viewState.dmRecipientInfo != nil {
-                let details: ListRowDetails? = switch context.viewState.dmRecipientInfo?.verificationState {
-                case .verified:
-                    .icon(CompoundIcon(\.verified).foregroundStyle(.compound.iconSuccessPrimary))
-                case .verificationViolation:
-                    .icon(CompoundIcon(\.infoSolid).foregroundStyle(.compound.iconCriticalPrimary))
-                case .notVerified, .none:
-                    nil
-                }
-                
-                ListRow(label: .default(title: L10n.screenRoomDetailsProfileRowTitle, icon: \.userProfile),
-                        details: details,
-                        kind: .navigationLink {
-                            context.send(viewAction: .processTapRecipientProfile)
-                        })
-            }
         }
     }
     
